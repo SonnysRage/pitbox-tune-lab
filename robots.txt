@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://sonnysrage.github.io/pitbox-tune-lab/sitemap.xml

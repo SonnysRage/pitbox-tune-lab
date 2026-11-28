@@ -1,0 +1,2010 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PitBox Tune Lab – Free Betaflight Blackbox Analyzer & PID Tuning Advisor</title>
+<meta name="description" content="Free online Betaflight blackbox log analyzer for FPV drones. Step response, noise heatmaps, filter delay, propwash and motor checks, plain-English tuning advice and a ready-to-paste CLI patch. A PIDtoolbox alternative that runs in your browser — no install, no MATLAB.">
+<meta name="keywords" content="betaflight blackbox analyzer, blackbox log viewer, PID tuning, FPV tuning, PIDtoolbox alternative, step response, gyro noise, filter tuning, propwash, bbl, bfl">
+<link rel="canonical" href="https://sonnysrage.github.io/pitbox-tune-lab/">
+<meta name="theme-color" content="#05060d">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PitBox Tune Lab">
+<meta property="og:title" content="PitBox Tune Lab – Betaflight blackbox analyzer that tells you what to change">
+<meta property="og:description" content="Drop in a .bbl log: get a tune score, the fixes in plain English, a CLI patch to paste, and a 3D hologram replay of your flight. Free, runs in your browser.">
+<meta property="og:url" content="https://sonnysrage.github.io/pitbox-tune-lab/">
+<meta property="og:image" content="https://sonnysrage.github.io/pitbox-tune-lab/docs/images/social-card.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://sonnysrage.github.io/pitbox-tune-lab/docs/images/social-card.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PitBox Tune Lab","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (web browser)","url":"https://sonnysrage.github.io/pitbox-tune-lab/","description":"Free Betaflight blackbox log analyzer with step response, noise analysis and an automatic PID tuning advisor that writes a Betaflight CLI patch.","offers":{"@type":"Offer","price":"0","priceCurrency":"GBP"},"image":"https://sonnysrage.github.io/pitbox-tune-lab/docs/images/social-card.jpg"}</script>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800&family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* VOICE futuristic flight HUD: confident, kinetic, but every readout stays legible
+   IDEA the FPV goggles OSD / a fighter HUD over a holographic tuning bay
+   PICTURE the step-response trace drawn in glowing ink beside an animated score dial
+   COLOUR void #05060d, panel glass, PitBox neon green #39ff88, hot pink #ff2e97, ice cyan #38e1ff, amber #ffc23d
+   TYPE Orbitron for titles and figures + Chakra Petch for text
+   LAYOUT strip, HUD verdict with dial, tabs; overview = trace left, terminal patch right; phone stacks */
+:root{color-scheme:dark;--bg:#05060d;--ink:#e6fff2;--mute:#7f9cb0;--zone:rgba(57,255,136,.06);--line:rgba(120,255,190,.16);--glass:rgba(10,18,32,.72);
+--strip:#39ff88;--stripInk:#03110a;--roll:#39ff88;--pitch:#ff2e97;--yaw:#38e1ff;--good:#39ff88;--warn:#ffc23d;--bad:#ff2e5f;--code:rgba(2,6,12,.85);--codeInk:#b8ffd6;--glow:0 0 18px rgba(57,255,136,.45)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Chakra Petch",Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.score .n,.brand{font-family:Orbitron,"Chakra Petch",sans-serif;letter-spacing:.01em}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--roll);outline-offset:2px}
+.bgfx{position:fixed;inset:0;z-index:-1;overflow:hidden;background:radial-gradient(1200px 600px at 70% -10%,rgba(255,46,151,.16),transparent 60%),radial-gradient(900px 500px at 10% 10%,rgba(56,225,255,.12),transparent 60%),var(--bg)}
+.bgfx .floor{position:absolute;left:-50%;right:-50%;bottom:-10%;height:60%;background-image:linear-gradient(rgba(57,255,136,.32) 1px,transparent 1px),linear-gradient(90deg,rgba(57,255,136,.32) 1px,transparent 1px);background-size:60px 60px;transform:perspective(500px) rotateX(62deg);transform-origin:bottom;mask-image:linear-gradient(to top,#000 10%,transparent 85%);animation:floor 3.2s linear infinite}
+@keyframes floor{to{background-position:0 60px}}
+.bgfx .stars{position:absolute;inset:0;background-image:radial-gradient(1px 1px at 20% 30%,#fff8,transparent),radial-gradient(1px 1px at 70% 20%,#fff6,transparent),radial-gradient(1px 1px at 40% 70%,#fff5,transparent),radial-gradient(1.5px 1.5px at 85% 60%,#9ff8,transparent),radial-gradient(1px 1px at 10% 85%,#fff5,transparent);background-size:600px 400px;animation:drift 60s linear infinite;opacity:.7}
+@keyframes drift{to{background-position:-600px 200px}}
+.bgfx .scan{position:absolute;inset:0;background:repeating-linear-gradient(to bottom,rgba(255,255,255,.025) 0 1px,transparent 1px 3px);pointer-events:none}
+.wrap{max-width:1320px;margin:0 auto;padding-inline:max(2.5vw,16px)}
+.strip{background:linear-gradient(90deg,rgba(57,255,136,.08),rgba(255,46,151,.08));border-bottom:1px solid var(--line);backdrop-filter:blur(8px);position:relative}
+.strip::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,transparent,var(--roll),var(--pitch),transparent);animation:sweep 4s linear infinite;background-size:200% 100%}
+@keyframes sweep{from{background-position:200% 0}to{background-position:-200% 0}}
+.strip .wrap{display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:64px;padding-block:8px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;margin-right:auto;color:#fff;text-shadow:var(--glow)}
+.brand svg{flex:none;filter:drop-shadow(0 0 6px rgba(57,255,136,.8))}
+.brand svg .pulse{stroke-dasharray:60;stroke-dashoffset:60;animation:ekg 2.4s ease-in-out infinite}
+@keyframes ekg{0%{stroke-dashoffset:60}50%{stroke-dashoffset:0}100%{stroke-dashoffset:-60}}
+.brand small{font-family:"Chakra Petch",sans-serif;font-weight:500;font-size:13px;color:var(--mute);text-shadow:none}
+.sbtn{background:var(--roll);color:#03110a;border:0;border-radius:4px;padding:0 18px;height:40px;font-weight:700;cursor:pointer;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);box-shadow:var(--glow);transition:filter .2s,transform .2s}
+.sbtn:hover{filter:brightness(1.15);transform:translateY(-1px)}
+.strip select{background:rgba(57,255,136,.06);border:1px solid var(--line);border-radius:4px;height:40px;padding:0 10px;color:var(--ink);max-width:340px}
+.strip select option{background:#0a1220}
+.meta{font-size:13px;color:var(--mute)}
+.verdict{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:center;padding-block:28px 22px;position:relative}
+.verdict::before,.verdict::after{content:"";position:absolute;width:22px;height:22px;border:2px solid var(--roll);opacity:.7}
+.verdict::before{left:-8px;top:12px;border-right:0;border-bottom:0}
+.verdict::after{right:-8px;bottom:8px;border-left:0;border-top:0}
+.verdict h1{font-size:clamp(22px,2.8vw,34px);line-height:1.15;margin:6px 0 10px;text-wrap:balance;max-width:26ch;font-weight:700;color:#fff;text-shadow:0 0 24px rgba(57,255,136,.25)}
+.verdict p{margin:0;color:var(--roll);max-width:70ch}
+.crumb{font-size:13px;color:var(--mute)}
+.scores{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.dial{position:relative;width:150px;height:150px;flex:none}
+.dial svg{width:100%;height:100%;overflow:visible}
+.dial .n{position:absolute;inset:0;display:grid;place-items:center;font-family:Orbitron,sans-serif;font-weight:800;font-size:44px;color:#fff;text-shadow:var(--glow)}
+.dial .l{position:absolute;left:0;right:0;bottom:30px;text-align:center;font-size:12px;color:var(--mute)}
+.dial .spin{transform-origin:75px 75px;animation:spin 14s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.score{min-width:92px;padding:10px 12px;border:1px solid var(--line);background:var(--glass);border-radius:4px;position:relative;overflow:hidden}
+.score .n{font-weight:700;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+.score .l{font-size:13px;color:var(--mute)}
+.score .bar{position:absolute;left:0;bottom:0;height:2px;background:currentColor;width:0;transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(5,6,13,.85);backdrop-filter:blur(10px);z-index:5}
+.tab{flex:none;background:none;border:0;padding:0 16px;height:48px;cursor:pointer;color:var(--mute);font-weight:600;white-space:nowrap;position:relative;transition:color .2s}
+.tab::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:var(--roll);box-shadow:var(--glow);transform:scaleX(0);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected=true]{color:#fff}
+.tab[aria-selected=true]::after{transform:scaleX(1)}
+.pane{display:none;padding-block:22px 48px}
+.pane.on{display:block;animation:paneIn .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes paneIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.grid2{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:28px;align-items:start}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.grid2>div,.grid3>div{background:var(--glass);border:1px solid var(--line);border-radius:6px;padding:16px;backdrop-filter:blur(6px);transition:border-color .3s,box-shadow .3s}
+.grid2>div:hover,.grid3>div:hover{border-color:rgba(57,255,136,.35);box-shadow:0 0 30px rgba(57,255,136,.08)}
+#p-ov .grid2>div:last-child{background:none;border:0;padding:0;backdrop-filter:none;box-shadow:none}
+.panel h3,.sec h3,h3{margin:0 0 4px;font-size:15px;font-weight:700;color:#fff}
+.sub{color:var(--mute);font-size:13px;margin:0 0 10px}
+.fig{position:relative;height:360px}
+.fig.s{height:240px}
+.fig.t{height:200px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px;box-shadow:0 0 6px currentColor}
+.patch{background:var(--code);color:var(--codeInk);border:1px solid var(--line);border-radius:6px;overflow:hidden;box-shadow:0 0 40px rgba(57,255,136,.08),inset 0 0 60px rgba(57,255,136,.04);position:relative}
+.patch header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:rgba(57,255,136,.05)}
+.patch header b{font-family:Orbitron,sans-serif;font-weight:700;font-size:13px;color:var(--roll)}
+.patch header b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--roll);margin-right:8px;box-shadow:var(--glow);animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.patch pre{margin:0;padding:14px;font:13.5px/1.75 "JetBrains Mono",ui-monospace,Consolas,monospace;overflow-x:auto;white-space:pre;min-height:120px;text-shadow:0 0 6px rgba(57,255,136,.35)}
+.patch .c{color:#5f7f8f;text-shadow:none}
+.patch .cur{display:inline-block;width:8px;height:1.1em;background:var(--roll);vertical-align:text-bottom;animation:blink 1s steps(1) infinite}
+.copy{background:transparent;color:var(--roll);border:1px solid var(--roll);border-radius:4px;height:34px;padding:0 14px;font-weight:700;cursor:pointer;transition:background .2s,color .2s}
+.copy:hover{background:var(--roll);color:#03110a;box-shadow:var(--glow)}
+.find{border-top:1px solid var(--line);padding:14px 0 14px 20px;position:relative}
+.find.in{animation:findIn .5s cubic-bezier(.2,.8,.2,1) both}
+@keyframes findIn{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:none}}
+.find::before{content:"";position:absolute;left:0;top:20px;width:9px;height:9px;transform:rotate(45deg);background:var(--mute)}
+.find.high::before{background:var(--bad);box-shadow:0 0 10px var(--bad);animation:blink 1.2s ease-in-out infinite}.find.medium::before{background:var(--warn);box-shadow:0 0 8px var(--warn)}.find.low::before{background:var(--yaw)}.find.info::before{background:var(--good);box-shadow:var(--glow)}
+.find h4{margin:0 0 3px;font-size:16px;font-weight:600;color:#fff}
+.find .area{font-size:12px;color:var(--mute)}
+.find p{margin:4px 0;color:var(--mute);font-size:14px}
+.find ul{margin:6px 0 0;padding-left:18px}
+.find li{margin:2px 0}
+.find li::marker{color:var(--roll)}
+.lowc{font-size:12px;border:1px solid var(--line);border-radius:3px;padding:0 5px;margin-left:6px;color:var(--warn);font-weight:500}
+.dq{font-size:14px;padding:10px 12px;border-radius:4px;background:rgba(255,194,61,.06);border-left:2px solid var(--warn);margin-bottom:8px}
+.dq code{font-size:13px;color:var(--roll)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--mute);font-weight:500}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.up{color:var(--good);text-shadow:0 0 8px rgba(57,255,136,.5)}.down{color:var(--pitch);text-shadow:0 0 8px rgba(255,46,151,.5)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{background:none;border:0;height:36px;padding:0 14px;cursor:pointer;color:var(--mute);transition:background .2s,color .2s}
+.seg button[aria-pressed=true]{background:var(--roll);color:#03110a;font-weight:700;box-shadow:var(--glow)}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.btn{background:rgba(57,255,136,.05);border:1px solid var(--line);border-radius:4px;height:38px;padding:0 14px;cursor:pointer;font-weight:600;transition:border-color .2s,box-shadow .2s}
+.btn:hover:not(:disabled){border-color:var(--roll);box-shadow:var(--glow)}
+.btn.pri{background:var(--roll);border-color:var(--roll);color:#03110a}
+.btn:disabled{opacity:.4;cursor:default}
+.bars .b{display:grid;grid-template-columns:5em minmax(0,1fr) 4.2em;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+.bars .tr{height:12px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:2px;overflow:hidden}
+.bars .fl{height:100%;background:var(--roll);box-shadow:0 0 12px currentColor;width:0;transition:width 1.1s cubic-bezier(.2,.8,.2,1)}
+.bars .v{text-align:right;font-variant-numeric:tabular-nums}
+.tip{position:absolute;pointer-events:none;background:rgba(3,10,8,.92);color:var(--ink);border:1px solid var(--roll);font-size:12px;padding:5px 8px;border-radius:3px;white-space:nowrap;z-index:3;display:none;box-shadow:var(--glow)}
+.drop{position:relative;border:1px solid var(--line);border-radius:8px;padding:clamp(28px,5vw,56px);text-align:center;margin-top:28px;background:var(--glass);overflow:hidden;backdrop-filter:blur(8px)}
+.drop.over{border-color:var(--roll);box-shadow:0 0 60px rgba(57,255,136,.25)}
+.radar{width:min(260px,60vw);aspect-ratio:1;margin:0 auto 18px;position:relative}
+.radar svg{width:100%;height:100%;overflow:visible}
+.radar .sweep{transform-origin:50% 50%;animation:spin 3s linear infinite}
+.radar .prop{transform-box:fill-box;transform-origin:center;animation:spin .35s linear infinite}
+.drop h2{font-size:clamp(20px,2.6vw,30px);margin:0 0 8px;color:#fff;text-shadow:var(--glow)}
+.drop p{color:var(--mute);margin:0 auto 18px;max-width:56ch}
+.busy{position:fixed;inset:0;background:rgba(3,5,10,.8);backdrop-filter:blur(6px);display:none;place-items:center;z-index:20}
+.busy.on{display:grid}
+.busy>div{background:var(--glass);border:1px solid var(--line);border-radius:6px;padding:24px 28px;min-width:300px;text-align:center;box-shadow:0 0 60px rgba(57,255,136,.15)}
+.busy .ring{width:84px;height:84px;margin:0 auto 14px}
+.busy .ring circle{transform-origin:42px 42px}
+.busy .r1{animation:spin 1.2s linear infinite}.busy .r2{animation:spin 2s linear infinite reverse}
+.busy b{font-family:Orbitron,sans-serif;font-size:14px;color:var(--roll)}
+.prog{height:4px;background:rgba(255,255,255,.06);border-radius:2px;margin-top:12px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--roll),var(--yaw));box-shadow:var(--glow);transition:width .15s}
+.note{font-size:13px;color:var(--mute)}
+.err{color:var(--bad);font-weight:500}
+.sample{font-size:12px;background:var(--pitch);color:#fff;border-radius:3px;padding:1px 6px;font-weight:700;box-shadow:0 0 10px rgba(255,46,151,.6)}
+details summary{cursor:pointer;color:var(--roll)}
+.boot .verdict,.boot .tabs,.boot .pane.on>*{animation:bootIn .7s cubic-bezier(.2,.8,.2,1) both}
+.boot .tabs{animation-delay:.15s}.boot .pane.on>*{animation-delay:.25s}
+@keyframes bootIn{from{opacity:0;transform:translateY(14px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+.glitch{animation:glitch .5s steps(2) 1}
+@keyframes glitch{0%{text-shadow:2px 0 var(--pitch),-2px 0 var(--yaw)}50%{text-shadow:-2px 0 var(--pitch),2px 0 var(--yaw);transform:translateX(1px)}100%{text-shadow:0 0 24px rgba(57,255,136,.25)}}
+.holo{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px;margin:6px 0 22px}
+.stage{position:relative;height:clamp(360px,46vw,520px);border:1px solid rgba(56,225,255,.28);border-radius:8px;overflow:hidden;background:radial-gradient(ellipse at 50% 80%,rgba(56,225,255,.14),transparent 60%),radial-gradient(ellipse at 50% 0%,rgba(255,46,151,.08),transparent 60%),rgba(3,8,16,.7);isolation:isolate}
+.stage::before{content:"";position:absolute;inset:-1px;border-radius:8px;padding:1px;background:conic-gradient(from var(--ang),transparent 0 70%,#38e1ff 80%,#39ff88 88%,transparent 95%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:rot 6s linear infinite;z-index:3;pointer-events:none}
+@property --ang{syntax:"<angle>";initial-value:0deg;inherits:false}
+@keyframes rot{to{--ang:360deg}}
+.stage canvas.holo3d{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage .scanbar{position:absolute;left:0;right:0;height:80px;top:-80px;background:linear-gradient(to bottom,transparent,rgba(56,225,255,.08),transparent);animation:scanbar 5s linear infinite;pointer-events:none;z-index:2}
+@keyframes scanbar{to{top:100%}}
+.stage .lines{position:absolute;inset:0;background:repeating-linear-gradient(to bottom,rgba(56,225,255,.05) 0 1px,transparent 1px 4px);pointer-events:none;z-index:2;animation:flick 4s steps(1) infinite}
+@keyframes flick{0%,100%{opacity:1}47%{opacity:.6}48%{opacity:1}82%{opacity:.8}}
+.brk{position:absolute;width:26px;height:26px;border:2px solid #38e1ff;z-index:3;pointer-events:none;filter:drop-shadow(0 0 6px #38e1ff)}
+.brk.tl{left:10px;top:10px;border-right:0;border-bottom:0}.brk.tr{right:10px;top:10px;border-left:0;border-bottom:0}.brk.bl{left:10px;bottom:10px;border-right:0;border-top:0}.brk.br{right:10px;bottom:10px;border-left:0;border-top:0}
+.hudtxt{position:absolute;z-index:3;font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;color:#9feaff;text-shadow:0 0 8px rgba(56,225,255,.7);pointer-events:none}
+.hudtxt.tl{left:26px;top:22px}.hudtxt.tr{right:26px;top:22px;text-align:right}
+.hudtxt b{color:#fff;font-size:20px;font-family:Orbitron,sans-serif;font-weight:700}
+.ctrl{position:absolute;left:14px;right:14px;bottom:14px;z-index:4;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:rgba(3,10,18,.7);border:1px solid rgba(56,225,255,.25);border-radius:6px;padding:8px 10px;backdrop-filter:blur(8px)}
+.ctrl .pbtn{width:38px;height:38px;border-radius:50%;border:1px solid #38e1ff;background:rgba(56,225,255,.12);color:#fff;cursor:pointer;display:grid;place-items:center;box-shadow:0 0 14px rgba(56,225,255,.35);flex:none}
+.ctrl input[type=range]{flex:1 1 160px;accent-color:#38e1ff;height:28px}
+.ctrl .seg button{height:32px;padding:0 10px}
+.ctrl .btn{height:34px;border-color:rgba(255,46,151,.5);color:#ffd0e6}
+.ctrl .btn:hover{border-color:#ff2e97;box-shadow:0 0 14px rgba(255,46,151,.5)}
+.side{display:grid;gap:12px;align-content:start}
+.side>div{background:var(--glass);border:1px solid rgba(56,225,255,.22);border-radius:6px;padding:12px 14px;position:relative}
+.side h3{font-size:12px;color:#9feaff;margin:0 0 8px;font-weight:600;letter-spacing:.04em}
+.ah{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center}
+.ah svg{width:120px;height:120px}
+.ah dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}
+.ah dt{color:var(--mute)}.ah dd{margin:0;text-align:right;font:600 15px Orbitron,sans-serif;font-variant-numeric:tabular-nums;color:#fff}
+.mx{display:grid;grid-template-columns:1fr 1fr;gap:26px 30px;padding-bottom:16px;position:relative;justify-items:center}
+.mx svg.qo{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.mg{position:relative;width:64px;height:64px}
+.mg svg{width:64px;height:64px;transform:rotate(-90deg)}
+.mg span{position:absolute;inset:0;display:grid;place-items:center;font:700 13px Orbitron,sans-serif;color:#fff}
+.mg em{position:absolute;left:0;right:0;bottom:-16px;text-align:center;font-style:normal;font-size:11px;color:var(--mute)}
+.rates .r{display:grid;grid-template-columns:3.2em minmax(0,1fr) 4.6em;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.rates .tk{position:relative;height:10px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:2px}
+.rates .tk i{position:absolute;top:0;bottom:0;left:50%;width:0;box-shadow:0 0 8px currentColor}
+.rates .tk b{position:absolute;top:-3px;bottom:-3px;width:2px;background:#fff;left:50%;box-shadow:0 0 6px #fff}
+.rates .v{text-align:right;font-variant-numeric:tabular-nums;color:#fff}
+.scope{height:90px;position:relative}
+.scope canvas{position:absolute;inset:0;width:100%;height:100%}
+.idle{position:relative;height:300px;margin:-10px auto 10px;max-width:520px}
+.idle canvas.holo3d{position:absolute;inset:0;width:100%;height:100%}
+.no3d canvas.holo3d{display:none}
+.idle:not(.no3d)+.radar{display:none}
+.idle.no3d{display:none}
+.no3d .nogl{display:grid}
+.nogl{display:none;position:absolute;inset:0;place-items:center;color:var(--mute);font-size:14px;z-index:1}
+@media (max-width:600px){.stage{height:470px}.ctrl{left:8px;right:8px;bottom:8px;gap:6px;padding:6px}.ctrl input[type=range]{flex:1 1 calc(100% - 50px)}.ctrl .seg button{padding:0 8px}.ctrl .btn{flex:1;padding:0 8px}.hudtxt{font-size:11px}.hudtxt b{font-size:16px}.hudtxt.tl{left:18px;top:16px}.hudtxt.tr{right:18px;top:16px}.brk{width:18px;height:18px}}
+@media (max-width:1000px){.holo{grid-template-columns:minmax(0,1fr)}.side{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}}
+@media (max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:minmax(0,1fr)}.verdict{grid-template-columns:minmax(0,1fr)}.scores{justify-content:flex-start}}
+@media (max-width:600px){.fig{height:280px}.dial{width:120px;height:120px}.dial .n{font-size:34px}.dial .l{bottom:22px}.score{min-width:72px}.strip select{max-width:100%;flex:1 1 100%}table{font-size:13px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<div class="bgfx" aria-hidden="true"><div class="stars"></div><div class="floor"></div><div class="scan"></div></div>
+<div class="strip"><div class="wrap">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="13" fill="none" stroke="#39ff88" stroke-width="1.5" opacity=".6"/><path class="pulse" d="M3 18 L8 18 L10 6 L13 22 L16 10 L18 18 L25 18" fill="none" stroke="#39ff88" stroke-width="2" stroke-linejoin="round"/></svg>PitBox Tune Lab <small>Blackbox analysis</small></div>
+  <span class="meta" id="fileMeta"></span>
+  <select id="flightSel" aria-label="Flight in this file" hidden></select>
+  <button class="sbtn" id="openBtn">Open log</button>
+  <input type="file" id="fileIn" accept=".bbl,.bfl,.txt,.BBL,.BFL,.TXT" hidden>
+</div></div>
+
+<main class="wrap" id="main">
+  <section id="empty">
+    <div class="drop" id="drop">
+      <div class="idle" id="idleHolo" aria-hidden="true"><canvas class="holo3d"></canvas></div>
+      <div class="radar" aria-hidden="true"><svg viewBox="0 0 200 200">
+        <defs><radialGradient id="rg"><stop offset="0" stop-color="#39ff88" stop-opacity=".18"/><stop offset="1" stop-color="#39ff88" stop-opacity="0"/></radialGradient>
+        <linearGradient id="sw" x1="0" x2="1"><stop offset="0" stop-color="#39ff88" stop-opacity="0"/><stop offset="1" stop-color="#39ff88" stop-opacity=".55"/></linearGradient></defs>
+        <circle cx="100" cy="100" r="96" fill="url(#rg)" stroke="rgba(57,255,136,.35)"/><circle cx="100" cy="100" r="64" fill="none" stroke="rgba(57,255,136,.2)"/><circle cx="100" cy="100" r="32" fill="none" stroke="rgba(57,255,136,.2)"/>
+        <path d="M100 4V196M4 100H196" stroke="rgba(57,255,136,.15)"/>
+        <g class="sweep"><path d="M100 100 L100 4 A96 96 0 0 1 183 52 Z" fill="url(#sw)"/></g>
+        <g stroke="#e6fff2" stroke-width="3" stroke-linecap="round"><path d="M78 78 L122 122 M122 78 L78 122"/></g>
+        <rect x="88" y="88" width="24" height="24" rx="4" fill="#0a1220" stroke="#39ff88" stroke-width="2"/>
+        <g fill="none" stroke="#ff2e97" stroke-width="2.5"><g class="prop"><ellipse cx="74" cy="74" rx="16" ry="3"/></g><g class="prop"><ellipse cx="126" cy="74" rx="16" ry="3"/></g><g class="prop"><ellipse cx="74" cy="126" rx="16" ry="3"/></g><g class="prop"><ellipse cx="126" cy="126" rx="16" ry="3"/></g></g>
+      </svg></div>
+      <h2>Drop a blackbox log here</h2>
+      <p>Open a <b>.bbl</b> or <b>.bfl</b> file straight from your flight controller. It's decoded and analysed in this browser — nothing is uploaded and no MATLAB Runtime is needed.</p>
+      <button class="btn pri" id="openBtn2">Open log</button>
+      <button class="btn" id="sampleBtn">Try a sample flight</button>
+      <p class="note" style="margin-top:18px">Best results: Betaflight 4.2 or newer, 2 kHz logging, unfiltered gyro logged, and a 60–90 s pack with flips, rolls and throttle chops.</p>
+      <p class="err" id="loadErr"></p>
+    </div>
+  </section>
+
+  <section id="report" hidden>
+    <div class="verdict">
+      <div>
+        <div class="crumb" id="crumb"></div>
+        <h1 id="headline"></h1>
+        <p id="headSub"></p>
+      </div>
+      <div class="scores" id="scores"></div>
+    </div>
+    <section class="holo" aria-label="Flight replay">
+      <div class="stage" id="stage">
+        <canvas class="holo3d"></canvas><div class="nogl">3D replay needs WebGL — the readouts on the right still play.</div>
+        <div class="lines"></div><div class="scanbar"></div>
+        <i class="brk tl"></i><i class="brk tr"></i><i class="brk bl"></i><i class="brk br"></i>
+        <div class="hudtxt tl">Flight replay<br><b id="hTime">0.0 s</b><br><span id="hThr">Throttle 0%</span></div>
+        <div class="hudtxt tr">Attitude from gyro<br><span id="hAtt">Roll 0° · Pitch 0°</span><br><span id="hSpd">1× speed</span></div>
+        <div class="ctrl">
+          <button class="pbtn" id="hPlay" aria-label="Pause replay"><svg width="14" height="14" viewBox="0 0 14 14" fill="#fff"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg></button>
+          <input type="range" id="hScrub" aria-label="Replay position" min="0" max="1" step="0.01" value="0">
+          <div class="seg" id="hSpeed"><button data-s="0.25" aria-pressed="false">¼×</button><button data-s="0.5" aria-pressed="false">½×</button><button data-s="1" aria-pressed="true">1×</button></div>
+          <button class="btn" id="hWorst">Jump to worst moment</button>
+        </div>
+      </div>
+      <div class="side">
+        <div><h3>Artificial horizon</h3><div class="ah">
+          <svg viewBox="-60 -60 120 120" aria-hidden="true"><defs><clipPath id="ahc"><circle r="54"/></clipPath></defs>
+            <g clip-path="url(#ahc)"><g id="ahG"><rect x="-200" y="-400" width="400" height="400" fill="rgba(56,225,255,.22)"/><rect x="-200" y="0" width="400" height="400" fill="rgba(255,46,151,.18)"/><line x1="-200" x2="200" y1="0" y2="0" stroke="#fff" stroke-width="1.5"/>
+              <g stroke="rgba(255,255,255,.5)" stroke-width="1"><line x1="-12" x2="12" y1="-20" y2="-20"/><line x1="-12" x2="12" y1="20" y2="20"/><line x1="-20" x2="20" y1="-40" y2="-40"/><line x1="-20" x2="20" y1="40" y2="40"/></g></g></g>
+            <circle r="54" fill="none" stroke="#38e1ff" stroke-width="1.5"/><path d="M-30 0H-10L-5 6L0 0L5 6L10 0H30" fill="none" stroke="#39ff88" stroke-width="2.5"/><circle r="2" fill="#39ff88"/></svg>
+          <dl><dt>Roll</dt><dd id="ahR">0°</dd><dt>Pitch</dt><dd id="ahP">0°</dd><dt>Throttle</dt><dd id="ahT">0%</dd></dl></div></div>
+        <div><h3>Motors</h3><div class="mx" id="mxG"></div></div>
+        <div><h3>Rotation rates · gyro bar, stick marker</h3><div class="rates" id="rates"></div></div>
+        <div><h3>Roll trace · last 2 s</h3><div class="scope" id="scope"><canvas></canvas></div></div>
+      </div>
+    </section>
+    <nav class="tabs" role="tablist" id="tabs">
+      <button class="tab" role="tab" data-p="ov" aria-selected="true">What to change</button>
+      <button class="tab" role="tab" data-p="st" aria-selected="false">Step response</button>
+      <button class="tab" role="tab" data-p="nz" aria-selected="false">Noise & filters</button>
+      <button class="tab" role="tab" data-p="fl" aria-selected="false">Flight trace</button>
+      <button class="tab" role="tab" data-p="mo" aria-selected="false">Motors</button>
+      <button class="tab" role="tab" data-p="su" aria-selected="false">Setup</button>
+    </nav>
+
+    <div class="pane on" id="p-ov">
+      <div class="grid2">
+        <div>
+          <h3>Step response</h3>
+          <p class="sub">How the quad follows a sharp stick move. A perfect tune rises fast and sits flat on 1.0.</p>
+          <div class="fig" id="ovStep"><canvas></canvas><div class="tip"></div></div>
+          <div class="legend" id="ovStepLeg"></div>
+          <div id="findings" style="margin-top:22px"></div>
+        </div>
+        <div>
+          <div class="patch">
+            <header><b>CLI patch</b><button class="copy" id="copyCli">Copy</button></header>
+            <pre id="cli"></pre>
+          </div>
+          <p class="note" id="cliNote" style="margin:8px 2px 18px"></p>
+          <div id="pidTableWrap" class="scroll"></div>
+          <div id="dq" style="margin-top:18px"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="p-st">
+      <div class="row"><button class="btn" id="pinBtn">Pin this flight for comparison</button><button class="btn" id="unpinBtn" disabled>Clear pinned</button><span class="note" id="pinNote">Pin a flight, change your tune, then load the next log to compare the curves.</span></div>
+      <div class="grid3" id="stepAxes"></div>
+      <div class="scroll" style="margin-top:20px"><table id="stepTable"></table></div>
+    </div>
+
+    <div class="pane" id="p-nz">
+      <div class="row"><div class="seg" id="nzAxis"><button aria-pressed="true" data-a="0">Roll</button><button aria-pressed="false" data-a="1">Pitch</button><button aria-pressed="false" data-a="2">Yaw</button></div><span class="note" id="nzNote"></span></div>
+      <div class="grid3">
+        <div><h3 id="hmT1">Unfiltered gyro</h3><p class="sub">Frequency against throttle. Bright = noise.</p><div class="fig s" id="hm1"><canvas></canvas><div class="tip"></div></div></div>
+        <div><h3>Filtered gyro</h3><p class="sub">What the PID loop actually sees.</p><div class="fig s" id="hm2"><canvas></canvas><div class="tip"></div></div></div>
+        <div><h3>D-term</h3><p class="sub">Noise here goes straight to the motors as heat.</p><div class="fig s" id="hm3"><canvas></canvas><div class="tip"></div></div></div>
+      </div>
+      <div class="grid2" style="margin-top:24px">
+        <div><h3>Spectrum</h3><p class="sub">Average noise across the flight. The gap between the lines is what your filters remove.</p><div class="fig" id="spec"><canvas></canvas><div class="tip"></div></div><div class="legend" id="specLeg"></div></div>
+        <div><h3>Noise summary</h3><div class="scroll"><table id="noiseTable"></table></div><div id="peakText" style="margin-top:14px"></div></div>
+      </div>
+    </div>
+
+    <div class="pane" id="p-fl">
+      <div class="row"><div class="seg" id="flAxis"><button aria-pressed="true" data-a="0">Roll</button><button aria-pressed="false" data-a="1">Pitch</button><button aria-pressed="false" data-a="2">Yaw</button></div>
+        <button class="btn pri" id="anaSel" disabled>Analyse selection</button><button class="btn" id="anaAll">Analyse whole flight</button><span class="note" id="selNote">Drag across the trace to pick a section. Scroll to zoom.</span></div>
+      <div class="fig" id="trace"><canvas></canvas><div class="tip"></div></div>
+      <div class="legend"><span><i style="background:#fff"></i>Setpoint (stick)</span><span><i id="trGyroKey" style="background:var(--roll)"></i>Gyro</span></div>
+      <h3 style="margin-top:20px">Throttle and motors</h3>
+      <div class="fig t" id="trace2"><canvas></canvas><div class="tip"></div></div>
+      <div class="legend" id="motLeg"></div>
+    </div>
+
+    <div class="pane" id="p-mo">
+      <div class="grid2">
+        <div><h3>Average motor output</h3><p class="sub">A motor that works much harder than the rest points to CG, a damaged prop or a tired motor.</p><div class="bars" id="motBars"></div>
+          <h3 style="margin-top:22px">Motor output noise</h3><p class="sub">Jitter above 100 Hz in each motor's command. High values mean hot motors.</p><div class="bars" id="motNoise"></div></div>
+        <div><h3>Summary</h3><div class="scroll"><table id="motTable"></table></div></div>
+      </div>
+    </div>
+
+    <div class="pane" id="p-su">
+      <div class="grid2">
+        <div><h3>PIDs and feedforward</h3><div class="scroll"><table id="cfgPid"></table></div>
+          <h3 style="margin-top:22px">Filters</h3><div class="scroll"><table id="cfgFilt"></table></div></div>
+        <div><h3>Craft and log</h3><div class="scroll"><table id="cfgLog"></table></div>
+          <details style="margin-top:18px"><summary>All header values</summary><div class="scroll"><table id="cfgAll"></table></div></details></div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="busy" id="busy"><div><svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="r1" cx="42" cy="42" r="38" fill="none" stroke="#39ff88" stroke-width="3" stroke-dasharray="60 180" stroke-linecap="round"/><circle class="r2" cx="42" cy="42" r="28" fill="none" stroke="#ff2e97" stroke-width="3" stroke-dasharray="40 136" stroke-linecap="round"/><circle cx="42" cy="42" r="4" fill="#38e1ff"/></svg><b id="busyT">Decoding log…</b><div class="prog"><i id="busyP"></i></div></div></div>
+
+<script>/* ============================================================
+ * Blackbox (.bbl / .bfl) decoder — Betaflight / Cleanflight
+ * Independent JS implementation of the blackbox log format.
+ * Output: per-log { header, fields, frames (columnar Float32Array), events }
+ * ============================================================ */
+const BBL = (() => {
+  const LOG_START = "H Product:Blackbox flight data recorder by Nicholas Sherlock";
+  const MAX_FRAME_LEN = 256;
+  const MAX_TIME_JUMP = 10 * 1000000;
+  const MAX_ITER_JUMP = 500 * 10;
+
+  // Predictors
+  const P_0 = 0, P_PREV = 1, P_STRAIGHT = 2, P_AVG2 = 3, P_MINTHR = 4, P_MOTOR0 = 5,
+    P_INC = 6, P_HOME = 7, P_1500 = 8, P_VBATREF = 9, P_LASTTIME = 10, P_MINMOTOR = 11, P_HOME1 = 256;
+  // Encodings
+  const E_SVB = 0, E_UVB = 1, E_NEG14 = 3, E_TAG8_8SVB = 6, E_TAG2_3S32 = 7, E_TAG8_4S16 = 8, E_NULL = 9, E_TAG2_3SVAR = 10;
+
+  const sx = (v, bits) => { const s = 32 - bits; return (v << s) >> s; };
+
+  class Stream {
+    constructor(u8, start, end) { this.d = u8; this.pos = start; this.end = end; this.eof = false; }
+    byte() { if (this.pos < this.end) return this.d[this.pos++]; this.eof = true; return -1; }
+    uvb() {
+      let result = 0, shift = 0;
+      for (let i = 0; i < 5; i++) {
+        const b = this.byte();
+        if (b < 0) return 0;
+        result |= (b & 0x7f) << shift;
+        if (b < 128) return result >>> 0;
+        shift += 7;
+      }
+      return 0;
+    }
+    svb() { const u = this.uvb(); return (u >>> 1) ^ -(u & 1); }
+    s16() { const a = this.byte(), b = this.byte(); return sx(a | (b << 8), 16); }
+    s8() { return sx(this.byte(), 8); }
+    u32() { const a = this.byte(), b = this.byte(), c = this.byte(), d = this.byte(); return (a | (b << 8) | (c << 16) | (d << 24)) >>> 0; }
+    tag2_3s32(v) {
+      let lead = this.byte();
+      switch (lead >> 6) {
+        case 0: v[0] = sx((lead >> 4) & 3, 2); v[1] = sx((lead >> 2) & 3, 2); v[2] = sx(lead & 3, 2); break;
+        case 1: v[0] = sx(lead & 15, 4); lead = this.byte(); v[1] = sx(lead >> 4, 4); v[2] = sx(lead & 15, 4); break;
+        case 2: v[0] = sx(lead & 63, 6); lead = this.byte(); v[1] = sx(lead & 63, 6); lead = this.byte(); v[2] = sx(lead & 63, 6); break;
+        case 3:
+          for (let i = 0; i < 3; i++) {
+            switch (lead & 3) {
+              case 0: v[i] = sx(this.byte(), 8); break;
+              case 1: { const a = this.byte(), b = this.byte(); v[i] = sx(a | (b << 8), 16); break; }
+              case 2: { const a = this.byte(), b = this.byte(), c = this.byte(); v[i] = sx(a | (b << 8) | (c << 16), 24); break; }
+              case 3: { const a = this.byte(), b = this.byte(), c = this.byte(), d = this.byte(); v[i] = a | (b << 8) | (c << 16) | (d << 24); break; }
+            }
+            lead >>= 2;
+          }
+      }
+    }
+    tag2_3svar(v) {
+      let lead = this.byte(), l2, l3;
+      switch (lead >> 6) {
+        case 0: v[0] = sx((lead >> 4) & 3, 2); v[1] = sx((lead >> 2) & 3, 2); v[2] = sx(lead & 3, 2); break;
+        case 1: v[0] = sx((lead & 0x3e) >> 1, 5); l2 = this.byte(); v[1] = sx(((lead & 1) << 4) | ((l2 & 0xf0) >> 4), 5); v[2] = sx(l2 & 15, 4); break;
+        case 2: l2 = this.byte(); l3 = this.byte();
+          v[0] = sx(((lead & 0x3f) << 2) | ((l2 & 0xc0) >> 6), 8);
+          v[1] = sx(((l2 & 0x3f) << 1) | (l3 >> 7), 7);
+          v[2] = sx(l3 & 0x7f, 7); break;
+        case 3: this.pos--; this.tag2_3s32(v); break; // same layout as 32-bit variant
+      }
+    }
+    tag8_4s16(v, ver) {
+      let sel = this.byte();
+      if (ver < 2) {
+        for (let i = 0; i < 4; i++) {
+          switch (sel & 3) {
+            case 0: v[i] = 0; break;
+            case 1: { const c = this.byte(); v[i] = sx(c & 15, 4); i++; sel >>= 2; v[i] = sx(c >> 4, 4); break; }
+            case 2: v[i] = sx(this.byte(), 8); break;
+            case 3: { const a = this.byte(), b = this.byte(); v[i] = sx(a | (b << 8), 16); break; }
+          }
+          sel >>= 2;
+        }
+        return;
+      }
+      let nib = 0, buf = 0;
+      for (let i = 0; i < 4; i++) {
+        switch (sel & 3) {
+          case 0: v[i] = 0; break;
+          case 1: if (nib === 0) { buf = this.byte(); v[i] = sx(buf >> 4, 4); nib = 1; } else { v[i] = sx(buf & 15, 4); nib = 0; } break;
+          case 2: if (nib === 0) v[i] = sx(this.byte(), 8); else { let c = (buf & 15) << 4; buf = this.byte(); c |= buf >> 4; v[i] = sx(c, 8); } break;
+          case 3: if (nib === 0) { const a = this.byte(), b = this.byte(); v[i] = sx((a << 8) | b, 16); }
+            else { const a = this.byte(), b = this.byte(); v[i] = sx(((buf & 15) << 12) | (a << 4) | (b >> 4), 16); buf = b; } break;
+        }
+        sel >>= 2;
+      }
+    }
+    tag8_8svb(v, n) {
+      if (n === 1) { v[0] = this.svb(); return; }
+      let h = this.byte();
+      for (let i = 0; i < 8; i++, h >>= 1) v[i] = (h & 1) ? this.svb() : 0;
+    }
+  }
+
+  function hexToFloat(s) {
+    const n = parseInt(s, 16); const b = new ArrayBuffer(4); new DataView(b).setUint32(0, n >>> 0); return new DataView(b).getFloat32(0);
+  }
+  const csv = s => s.split(",").map(x => parseInt(x, 10));
+
+  /** Find the start offsets of every log inside a file */
+  function findLogs(u8) {
+    const sig = Array.from(LOG_START, c => c.charCodeAt(0));
+    const out = [];
+    outer: for (let i = 0; i <= u8.length - sig.length; i++) {
+      if (u8[i] !== 72) continue;
+      for (let j = 1; j < sig.length; j++) if (u8[i + j] !== sig[j]) continue outer;
+      out.push(i);
+      i += sig.length;
+    }
+    return out.map((s, k) => ({ start: s, end: k + 1 < out.length ? out[k + 1] : u8.length }));
+  }
+
+  function parseHeader(st) {
+    const h = { raw: {}, defs: {}, dataVersion: 2, frameIntervalI: 32, pNum: 1, pDenom: 1, minthrottle: 1150, motorOutput: [1150, 1850], vbatref: 4095, gyroScale: 1 };
+    const td = new TextDecoder("latin1");
+    while (st.pos < st.end) {
+      const c = st.d[st.pos];
+      if (c !== 72 /* H */) break;
+      if (st.d[st.pos + 1] !== 32) { st.pos++; continue; }
+      let e = st.pos + 2; while (e < st.end && st.d[e] !== 10 && e - st.pos < 1024) e++;
+      const line = td.decode(st.d.subarray(st.pos + 2, e));
+      st.pos = e + 1;
+      const k = line.indexOf(":"); if (k < 0) continue;
+      const name = line.slice(0, k), val = line.slice(k + 1);
+      h.raw[name] = val;
+      const m = name.match(/^Field (.) (.+)$/);
+      if (m) {
+        const d = h.defs[m[1]] || (h.defs[m[1]] = { name: [], predictor: [], encoding: [], signed: [] });
+        if (m[2] === "name") d.name = val.split(",");
+        else if (m[2] === "predictor") d.predictor = csv(val);
+        else if (m[2] === "encoding") d.encoding = csv(val);
+        else if (m[2] === "signed") d.signed = csv(val);
+        continue;
+      }
+      switch (name) {
+        case "Data version": h.dataVersion = parseInt(val, 10); break;
+        case "I interval": h.frameIntervalI = Math.max(1, parseInt(val, 10)); break;
+        case "P interval": { const s = val.indexOf("/"); if (s < 0) { h.pNum = 1; h.pDenom = parseInt(val, 10); } else { h.pNum = parseInt(val, 10); h.pDenom = parseInt(val.slice(s + 1), 10); } break; }
+        case "minthrottle": h.minthrottle = parseInt(val, 10); h.motorOutput[0] = h.minthrottle; break;
+        case "maxthrottle": h.motorOutput[1] = parseInt(val, 10); break;
+        case "motorOutput": { const v = csv(val); h.motorOutput = [v[0], v.length > 1 ? v[1] : h.motorOutput[1]]; break; }
+        case "vbatref": h.vbatref = parseInt(val, 10); break;
+        case "gyro.scale": case "gyro_scale": h.gyroScale = hexToFloat(val); break;
+      }
+    }
+    // Field defs: P frames share names with I
+    if (!h.defs.I || !h.defs.I.name.length) throw new Error("Log header is missing I-frame field definitions (corrupt or unsupported log)");
+    if (h.defs.P) h.defs.P.name = h.defs.I.name;
+    for (const k in h.defs) {
+      const d = h.defs[k]; d.count = d.name.length; d.idx = {}; d.name.forEach((n, i) => d.idx[n] = i);
+    }
+    const G = h.defs.G;
+    if (G) for (let i = 1; i < G.count; i++) if (G.predictor[i - 1] === P_HOME && G.predictor[i] === P_HOME) G.predictor[i] = P_HOME1;
+    // Firmware
+    const fw = h.raw["Firmware revision"] || "";
+    const mm = /(Betaflight|Cleanflight|INAV|EmuFlight|Rotorflight|Butterflight)\s+(\d+)\.(\d+)(?:\.(\d+))?/i.exec(fw);
+    h.firmware = mm ? { name: mm[1], major: +mm[2], minor: +mm[3], patch: +(mm[4] || 0), str: `${mm[2]}.${mm[3]}.${mm[4] || 0}` } : { name: h.raw["Firmware type"] || "Unknown", major: 0, minor: 0, patch: 0, str: "?" };
+    // Legacy gyro scale (pre-3.x firmware logs gyro scale as rad/us)
+    return h;
+  }
+
+  /** Decode one log. onProgress(fraction) optional. */
+  function decodeLog(u8, range, opts = {}) {
+    const st = new Stream(u8, range.start, range.end);
+    const h = parseHeader(st);
+    const I = h.defs.I, P = h.defs.P, S = h.defs.S, G = h.defs.G, H = h.defs.H;
+    const N = I.count;
+    const ITER = 0, TIME = 1;
+    const motor0 = I.idx["motor[0]"];
+
+    // Output buffers (grow dynamically)
+    let cap = 65536, rows = 0;
+    let cols = Array.from({ length: N }, () => new Float64Array(cap));
+    const slowIdx = S ? S.idx : {};
+    const flightModeCol = new Float64Array(cap); // last slow flightModeFlags per row
+    let slowFlight = 0;
+
+    const ring = [new Int32Array(N), new Int32Array(N), new Int32Array(N)];
+    let cur = ring[0], prev = null, prev2 = null;
+    let lastIter = -1, lastTime = -1, valid = false, lastSkipped = 0;
+    const lastSlow = S ? new Int32Array(S.count) : null;
+    const lastGPS = G ? new Int32Array(G.count) : null;
+    const gpsHome = [H ? new Int32Array(H.count) : null, H ? new Int32Array(H.count) : null];
+    let homeValid = false;
+    const events = [];
+    const stats = { corrupt: 0, desync: 0, I: 0, P: 0, S: 0, G: 0, E: 0 };
+    const vals = new Int32Array(8);
+
+    const shouldHave = i => ((i % h.frameIntervalI) + h.pNum - 1) % h.pDenom < h.pNum;
+    const skippedFrames = () => { if (lastIter < 0) return 0; let c = 0; for (let i = lastIter + 1; !shouldHave(i) && c < 10000; i++) c++; return c; };
+
+    function predict(idx, pred, v, cur, prev, prev2) {
+      switch (pred) {
+        case P_0: return v | 0;
+        case P_PREV: return prev ? (v + prev[idx]) | 0 : v | 0;
+        case P_STRAIGHT: return prev ? (v + 2 * prev[idx] - prev2[idx]) | 0 : v | 0;
+        case P_AVG2: return prev ? (v + Math.trunc((prev[idx] + prev2[idx]) / 2)) | 0 : v | 0;
+        case P_MINTHR: return (v + h.minthrottle) | 0;
+        case P_MINMOTOR: return (v + h.motorOutput[0]) | 0;
+        case P_MOTOR0: return (v + cur[motor0]) | 0;
+        case P_1500: return (v + 1500) | 0;
+        case P_VBATREF: return (v + h.vbatref) | 0;
+        case P_LASTTIME: return (v + (prev ? prev[TIME] : 0)) | 0;
+        case P_HOME: return H ? (v + gpsHome[1][H.idx["GPS_home[0]"]]) | 0 : v | 0;
+        case P_HOME1: return H ? (v + gpsHome[1][H.idx["GPS_home[1]"]]) | 0 : v | 0;
+        default: return v | 0;
+      }
+    }
+
+    function parseFrame(def, cur, prev, prev2, skipped) {
+      const pr = def.predictor, en = def.encoding, n = def.count;
+      let i = 0;
+      while (i < n) {
+        if (pr[i] === P_INC) { cur[i] = (skipped + 1 + (prev ? prev[i] : 0)) | 0; i++; continue; }
+        switch (en[i]) {
+          case E_SVB: cur[i] = predict(i, pr[i], st.svb(), cur, prev, prev2); i++; break;
+          case E_UVB: cur[i] = predict(i, pr[i], st.uvb(), cur, prev, prev2); i++; break;
+          case E_NEG14: cur[i] = predict(i, pr[i], -sx(st.uvb(), 14), cur, prev, prev2); i++; break;
+          case E_TAG8_4S16: st.tag8_4s16(vals, h.dataVersion); for (let j = 0; j < 4; j++, i++) cur[i] = predict(i, pr[i], vals[j], cur, prev, prev2); break;
+          case E_TAG2_3S32: st.tag2_3s32(vals); for (let j = 0; j < 3; j++, i++) cur[i] = predict(i, pr[i], vals[j], cur, prev, prev2); break;
+          case E_TAG2_3SVAR: st.tag2_3svar(vals); for (let j = 0; j < 3; j++, i++) cur[i] = predict(i, pr[i], vals[j], cur, prev, prev2); break;
+          case E_TAG8_8SVB: {
+            let j = i + 1; for (; j < i + 8 && j < n; j++) if (en[j] !== E_TAG8_8SVB) break;
+            const g = j - i; st.tag8_8svb(vals, g);
+            for (let k = 0; k < g; k++, i++) cur[i] = predict(i, pr[i], vals[k], cur, prev, prev2);
+            break;
+          }
+          case E_NULL: cur[i] = predict(i, pr[i], 0, cur, prev, prev2); i++; break;
+          default: throw new Error("Unsupported field encoding " + en[i]);
+        }
+      }
+    }
+
+    function pushRow(frame) {
+      if (rows >= cap) {
+        cap *= 2;
+        cols = cols.map(c => { const n = new Float64Array(cap); n.set(c); return n; });
+        const f = new Float64Array(cap); f.set(flightModeColRef.subarray(0, rows)); flightModeColRef = f;
+      }
+      for (let i = 0; i < N; i++) cols[i][rows] = frame[i];
+      flightModeColRef[rows] = slowFlight;
+      rows++;
+    }
+    let flightModeColRef = flightModeCol;
+
+    function rotateRing() { cur = cur === ring[0] ? ring[1] : cur === ring[1] ? ring[2] : ring[0]; }
+
+    function parseEvent() {
+      const t = st.byte();
+      const ev = { type: t };
+      switch (t) {
+        case 0: ev.name = "SYNC_BEEP"; ev.time = st.uvb(); break;
+        case 13: ev.name = "INFLIGHT_ADJUSTMENT"; { const f = st.byte(); ev.func = f & 127; ev.value = f < 128 ? st.svb() : st.u32(); } break;
+        case 14: ev.name = "LOGGING_RESUME"; ev.iter = st.uvb(); ev.time = st.uvb(); break;
+        case 15: ev.name = "DISARM"; ev.reason = st.uvb(); break;
+        case 30: ev.name = "FLIGHT_MODE"; ev.newFlags = st.uvb(); ev.lastFlags = st.uvb(); break;
+        case 255: {
+          let s = ""; for (let i = 0; i < 11; i++) s += String.fromCharCode(st.byte());
+          if (s === "End of log\0") { ev.name = "LOG_END"; st.end = st.pos; } else return null;
+          break;
+        }
+        default: return null;
+      }
+      return ev;
+    }
+
+    const types = { I: 1, P: 1, S: 1, G: 1, H: 1, E: 1 };
+    let lastType = null, frameStart = 0, prematureEof = false, pendingEvent = null;
+    const total = range.end - range.start;
+    let nextProg = 0;
+
+    while (true) {
+      const b = st.byte();
+      const cmd = b < 0 ? null : String.fromCharCode(b);
+      if (lastType) {
+        const size = st.pos - frameStart;
+        const looksComplete = (cmd && types[cmd]) || (!prematureEof && cmd === null);
+        if (size <= MAX_FRAME_LEN && looksComplete) {
+          // complete the frame
+          if (lastType === "I") {
+            let accept = true;
+            if (lastIter !== -1) accept = cur[ITER] >= lastIter && cur[ITER] < lastIter + MAX_ITER_JUMP && cur[TIME] >= lastTime && cur[TIME] < lastTime + MAX_TIME_JUMP;
+            if (accept) { lastIter = cur[ITER]; lastTime = cur[TIME]; valid = true; pushRow(cur); stats.I++; }
+            else { valid = false; stats.desync++; }
+            prev = cur; prev2 = cur; rotateRing();
+          } else if (lastType === "P") {
+            if (valid && (cur[TIME] > lastTime + MAX_TIME_JUMP || cur[ITER] > lastIter + MAX_ITER_JUMP)) valid = false;
+            if (valid) {
+              lastIter = cur[ITER]; lastTime = cur[TIME]; pushRow(cur); stats.P++;
+              prev2 = prev; prev = cur; rotateRing();
+            } else stats.desync++;
+          } else if (lastType === "S") { if (S && slowIdx.flightModeFlags !== undefined) slowFlight = lastSlow[slowIdx.flightModeFlags]; stats.S++; }
+          else if (lastType === "H") { if (H) { gpsHome[1].set(gpsHome[0]); homeValid = true; } }
+          else if (lastType === "G") { stats.G++; }
+          else if (lastType === "E") {
+            if (pendingEvent) {
+              stats.E++;
+              if (pendingEvent.name === "LOGGING_RESUME") { lastIter = pendingEvent.iter; lastTime = pendingEvent.time; }
+              pendingEvent.atTime = lastTime; events.push(pendingEvent);
+            }
+          }
+        } else {
+          valid = false; stats.corrupt++;
+          st.pos = frameStart + 1; st.eof = false; lastType = null; prematureEof = false;
+          continue;
+        }
+      }
+      if (cmd === null) break;
+      frameStart = st.pos - 1;
+      if (opts.onProgress && frameStart - range.start > nextProg) { nextProg += total / 50; opts.onProgress((frameStart - range.start) / total); }
+      if (types[cmd] && (cmd === "E" || h.defs[cmd])) {
+        lastType = cmd;
+        switch (cmd) {
+          case "I": parseFrame(I, cur, prev, null, 0); break;
+          case "P": lastSkipped = skippedFrames(); if (!prev) { /* need an I frame first */ parseFrame(P, cur, null, null, lastSkipped); valid = false; } else parseFrame(P, cur, prev, prev2, lastSkipped); break;
+          case "S": parseFrame(S, lastSlow, null, null, 0); break;
+          case "G": parseFrame(G, lastGPS, null, null, 0); break;
+          case "H": parseFrame(H, gpsHome[0], null, null, 0); break;
+          case "E": pendingEvent = parseEvent(); break;
+        }
+        if (st.eof) prematureEof = true;
+      } else { valid = false; lastType = null; }
+    }
+
+    const fields = {};
+    I.name.forEach((n, i) => fields[n] = cols[i].subarray(0, rows));
+    fields.__flightMode = flightModeColRef.subarray(0, rows);
+    return { header: h, fields, names: I.name.slice(), rows, events, stats };
+  }
+
+  function decodeFile(buffer, opts = {}) {
+    const u8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    const ranges = findLogs(u8);
+    return { ranges, decode: (i, o) => decodeLog(u8, ranges[i], o || opts), peek: i => { const st = new Stream(u8, ranges[i].start, ranges[i].end); return parseHeader(st); } };
+  }
+
+  return { decodeFile, findLogs, decodeLog };
+})();
+if (typeof module !== "undefined") module.exports = BBL;
+
+/* ============================================================
+ * Analysis engine: signals, spectra, step response, diagnostics
+ * ============================================================ */
+const AN = (() => {
+  // ---------- FFT (radix-2, in place) ----------
+  const twCache = {};
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    let tw = twCache[n];
+    if (!tw) { tw = { c: new Float64Array(n / 2), s: new Float64Array(n / 2) }; for (let i = 0; i < n / 2; i++) { tw.c[i] = Math.cos(-2 * Math.PI * i / n); tw.s[i] = Math.sin(-2 * Math.PI * i / n); } twCache[n] = tw; }
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) {
+        for (let j = 0, k = 0; j < half; j++, k += step) {
+          const a = i + j, b = a + half;
+          const tr = re[b] * tw.c[k] - im[b] * tw.s[k];
+          const ti = re[b] * tw.s[k] + im[b] * tw.c[k];
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        }
+      }
+    }
+  }
+  function ifft(re, im) { for (let i = 0; i < im.length; i++) im[i] = -im[i]; fft(re, im); const n = re.length; for (let i = 0; i < n; i++) { re[i] /= n; im[i] = -im[i] / n; } }
+  const nextPow2 = n => { let p = 1; while (p < n) p <<= 1; return p; };
+  const hann = n => { const w = new Float64Array(n); for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)); return w; };
+
+  // ---------- small stats helpers ----------
+  const mean = (a, s = 0, e = a.length) => { let t = 0; for (let i = s; i < e; i++) t += a[i]; return t / Math.max(1, e - s); };
+  const rms = (a, s = 0, e = a.length) => { let t = 0; for (let i = s; i < e; i++) t += a[i] * a[i]; return Math.sqrt(t / Math.max(1, e - s)); };
+  const median = a => { const b = Float64Array.from(a).sort(); return b.length ? b[b.length >> 1] : 0; };
+  const pct = (a, p) => { const b = Float64Array.from(a).sort(); return b.length ? b[Math.min(b.length - 1, Math.floor(p * b.length))] : 0; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- rates (used only when setpoint isn't logged) ----------
+  function rcToRate(rc, axis, cfg) {
+    let rcf = rc / 500, ab = Math.abs(rcf);
+    const rcRate = (cfg.rc_rates[axis] || 100), rate = (cfg.rates[axis] || 0), expo = (cfg.rc_expo[axis] || 0);
+    if (cfg.rates_type === 3) { // ACTUAL
+      const e = expo / 100; const expof = ab * (Math.pow(rcf, 5) * e + rcf * (1 - e));
+      const center = rcRate * 10, move = Math.max(0, rate * 10 - center);
+      return rcf * center + move * expof;
+    }
+    if (expo) { const e = expo / 100; rcf = rcf * Math.pow(ab, 3) * e + rcf * (1 - e); }
+    let r = rcRate / 100; if (r > 2) r += 14.54 * (r - 2);
+    let ang = 200 * r * rcf;
+    if (rate) ang *= 1 / clamp(1 - ab * rate / 100, 0.01, 1);
+    return ang;
+  }
+
+  // ---------- Build a normalized "Flight" ----------
+  function buildFlight(log) {
+    const h = log.header, F = log.fields, raw = h.raw, n = log.rows;
+    const num = k => raw[k] !== undefined ? parseFloat(raw[k]) : undefined;
+    const arr = k => raw[k] !== undefined ? raw[k].split(",").map(Number) : undefined;
+    const fwv = h.firmware.major * 10000 + h.firmware.minor * 100 + h.firmware.patch;
+    const isBF = /betaflight|cleanflight|butterflight/i.test(h.firmware.name) || /Cleanflight/.test(raw["Firmware type"] || "");
+
+    const time = F.time; const t0 = time[0];
+    const t = new Float64Array(n); for (let i = 0; i < n; i++) t[i] = (time[i] - t0) / 1e6;
+    // sample rate from median dt
+    const dts = []; for (let i = 1; i < n; i += Math.max(1, Math.floor(n / 4000))) { const d = t[i] - t[i - 1]; if (d > 0) dts.push(d); }
+    const dt = median(dts) || 0.001; const fs = 1 / dt;
+
+    const gs = h.gyroScale && isFinite(h.gyroScale) && h.gyroScale > 0 ? h.gyroScale : 1;
+    const ax = [0, 1, 2];
+    const get = (k, s = 1) => F[k] ? (s === 1 ? F[k] : F[k].map(v => v * s)) : null;
+    const gyro = ax.map(a => get(`gyroADC[${a}]`, gs));
+
+    // Unfiltered gyro
+    let gyroUnfilt = null, unfiltSource = null;
+    if (F["gyroUnfilt[0]"]) { gyroUnfilt = ax.map(a => get(`gyroUnfilt[${a}]`, gs)); unfiltSource = "gyroUnfilt"; }
+    else if (F["debug[0]"]) {
+      const dm = num("debug_mode");
+      const gyroScaledIdx = (h.firmware.major > 3 || (h.firmware.major === 3 && h.firmware.minor >= 3)) ? 6 : 8;
+      const before2025 = h.firmware.major < 2025;
+      if (isBF && dm === gyroScaledIdx && before2025) {
+        gyroUnfilt = ax.map(a => {
+          const d = F[`debug[${a}]`]; const g = gyro[a];
+          // auto-scale debug vs gyro (regression)
+          let sdg = 0, sdd = 0; for (let i = 0; i < n; i += 4) { sdg += d[i] * g[i]; sdd += d[i] * d[i]; }
+          let k = sdd > 0 ? sdg / sdd : 1; if (!(k > 0.5 && k < 2)) k = k > 0 ? k : 1; else k = 1;
+          return k === 1 ? d : d.map(v => v * k);
+        });
+        unfiltSource = h.firmware.major === 3 && h.firmware.minor < 3 ? "debug (NOTCH)" : "debug (GYRO_SCALED)";
+      }
+    }
+
+    // Setpoint
+    let setpoint, spSource;
+    if (F["setpoint[0]"]) { setpoint = ax.map(a => F[`setpoint[${a}]`]); spSource = "logged"; }
+    else {
+      const cfg = {
+        rc_rates: arr("rc_rates") || (num("rcRate") ? [num("rcRate"), num("rcRate"), num("rcYawRate") || num("rcRate")] : [100, 100, 100]),
+        rc_expo: arr("rc_expo") || (num("rcExpo") !== undefined ? [num("rcExpo"), num("rcExpo"), num("rcYawExpo") || 0] : [0, 0, 0]),
+        rates: arr("rates") || [70, 70, 70], rates_type: num("rates_type") || 0,
+      };
+      setpoint = ax.map(a => { const rc = F[`rcCommand[${a}]`]; const out = new Float64Array(n); if (rc) for (let i = 0; i < n; i++) out[i] = rcToRate(rc[i], a, cfg) * (a === 2 ? -1 : 1); return out; });
+      // BF yaw rcCommand sign is inverted relative to gyro; verify via correlation and flip if needed
+      for (const a of ax) { let c = 0; for (let i = 0; i < n; i += 3) c += setpoint[a][i] * gyro[a][i]; if (c < 0) setpoint[a] = setpoint[a].map(v => -v); }
+      spSource = "computed from rcCommand + rates";
+    }
+
+    // Throttle %
+    let throttle = new Float64Array(n);
+    if (F["setpoint[3]"]) for (let i = 0; i < n; i++) throttle[i] = clamp(F["setpoint[3]"][i] / 10, 0, 100);
+    else if (F["rcCommand[3]"]) { const mn = h.motorOutput ? 1000 : 1000; for (let i = 0; i < n; i++) throttle[i] = clamp((F["rcCommand[3]"][i] - mn) / 10, 0, 100); }
+
+    // Motors
+    const motors = []; for (let m = 0; m < 8; m++) { const k = `motor[${m}]`; if (!F[k]) break; motors.push(F[k]); }
+    const mo = h.motorOutput || [1000, 2000]; const mrange = Math.max(1, mo[1] - mo[0]);
+    const motorPct = motors.map(mm => { const o = new Float64Array(n); for (let i = 0; i < n; i++) o[i] = clamp((mm[i] - mo[0]) / mrange * 100, -5, 105); return o; });
+    // eRPM -> Hz
+    const poles = num("motor_poles") || 14;
+    const erpm = []; for (let m = 0; m < 8; m++) { const k = `eRPM[${m}]`; if (!F[k]) break; erpm.push(F[k]); }
+    const motorHz = erpm.length ? erpm.map(e => { const o = new Float64Array(n); for (let i = 0; i < n; i++) o[i] = e[i] * 100 / (poles / 2) / 60; return o; }) : null;
+
+    const pidP = ax.map(a => F[`axisP[${a}]`] || null), pidI = ax.map(a => F[`axisI[${a}]`] || null), pidD = ax.map(a => F[`axisD[${a}]`] || null), pidF = ax.map(a => F[`axisF[${a}]`] || null);
+    let vbat = null; if (F.vbatLatest) { const sc = fwv >= 40000 || h.firmware.major > 2000 ? 0.01 : 0.01; vbat = F.vbatLatest.map(v => v * sc); }
+
+    // Config summary
+    const pidRows = ["rollPID", "pitchPID", "yawPID"].map(k => arr(k) || [0, 0, 0]);
+    const ff = arr("ff_weight") || arr("feedforward_weight") || null;
+    const dmin = arr("d_min"); const dmax = arr("d_max");
+    const cfg = {
+      pids: pidRows.map((r, i) => ({ P: r[0], I: r[1], D: r[2], F: ff ? ff[i] : null, Dmin: dmin ? dmin[i] : null, Dmax: dmax ? dmax[i] : null })),
+      dScheme: dmax && !dmin ? "dmax" : (dmin ? "dmin" : "none"),
+      simplified: num("simplified_pids_mode") || 0,
+      sliders: {
+        master: num("simplified_master_multiplier"), pi: num("simplified_pi_gain"), i: num("simplified_i_gain"), d: num("simplified_d_gain"),
+        dmax: num("simplified_dmax_gain") ?? num("simplified_d_max_gain"), ff: num("simplified_feedforward_gain"), pitchD: num("simplified_pitch_d_gain"), pitchPI: num("simplified_pitch_pi_gain"),
+        gyroFilter: num("simplified_gyro_filter"), gyroMult: num("simplified_gyro_filter_multiplier"), dtermFilter: num("simplified_dterm_filter"), dtermMult: num("simplified_dterm_filter_multiplier"),
+      },
+      dshotBidir: num("dshot_bidir"), rpmHarmonics: num("rpm_filter_harmonics") ?? num("gyro_rpm_notch_harmonics"),
+      dynNotch: { min: num("dyn_notch_min_hz"), max: num("dyn_notch_max_hz"), count: num("dyn_notch_count"), q: num("dyn_notch_q") },
+      dynIdle: num("dyn_idle_min_rpm"), tpaRate: num("tpa_rate"), tpaBreakpoint: num("tpa_breakpoint"),
+      itermRelaxCutoff: num("iterm_relax_cutoff"), debugMode: num("debug_mode"), thrustLinear: num("thrust_linear"),
+      gyroLpf: num("gyro_lpf1_static_hz") ?? num("gyro_lowpass_hz"), dtermLpf: num("dterm_lpf1_static_hz") ?? num("dterm_lowpass_hz"),
+      looptime: num("looptime"), pidDenom: num("pid_process_denom") || 1, motorPoles: poles,
+      ratesType: num("rates_type"), rates: arr("rates"), rcRates: arr("rc_rates"), rcExpo: arr("rc_expo"),
+    };
+    const pidHz = cfg.looptime ? 1e6 / cfg.looptime / cfg.pidDenom : null;
+
+    // Flight segment (exclude ground time): motor avg above idle+4% or throttle > 5
+    const active = new Uint8Array(n);
+    const idleRef = motorPct.length ? pct(motorPct[0], 0.02) : 0;
+    for (let i = 0; i < n; i++) {
+      let ma = 0; for (const m of motorPct) ma += m[i]; ma /= Math.max(1, motorPct.length);
+      active[i] = (motorPct.length ? ma > idleRef + 4 : throttle[i] > 5) ? 1 : 0;
+    }
+    let s = 0, e = n - 1; while (s < n && !active[s]) s++; while (e > s && !active[e]) e--;
+    // trim 0.3s from each end to avoid takeoff/landing transients
+    const pad = Math.round(0.3 * fs); s = Math.min(e, s + pad); e = Math.max(s, e - pad);
+
+    return {
+      header: h, fw: h.firmware, isBF, n, t, fs, dt, gyro, gyroUnfilt, unfiltSource, setpoint, spSource, throttle, motors, motorPct, motorHz, erpmAvailable: erpm.length > 0,
+      pidP, pidI, pidD, pidF, vbat, cfg, pidHz, range: [s, e + 1], events: log.events, stats: log.stats,
+      craft: raw["Craft name"] || "", board: raw["Board information"] || "", fwString: raw["Firmware revision"] || "", logStart: raw["Log start datetime"] || "",
+    };
+  }
+
+  // ---------- Spectra ----------
+  function fftSizeFor(fs) { return clamp(nextPow2(Math.round(fs / 4)), 256, 4096); }
+
+  /** Welch PSD (amplitude spectrum in dB) over [s,e) */
+  function welch(x, fs, s, e, N) {
+    N = N || fftSizeFor(fs);
+    const w = hann(N), hop = N >> 1, bins = N >> 1;
+    const acc = new Float64Array(bins); let cnt = 0;
+    const re = new Float64Array(N), im = new Float64Array(N);
+    let wsum = 0; for (let i = 0; i < N; i++) wsum += w[i];
+    for (let st = s; st + N <= e; st += hop) {
+      const m = mean(x, st, st + N);
+      for (let i = 0; i < N; i++) { re[i] = (x[st + i] - m) * w[i]; im[i] = 0; }
+      fft(re, im);
+      for (let k = 0; k < bins; k++) acc[k] += (re[k] * re[k] + im[k] * im[k]);
+      cnt++;
+    }
+    const freq = new Float64Array(bins), amp = new Float64Array(bins);
+    for (let k = 0; k < bins; k++) { freq[k] = k * fs / N; amp[k] = cnt ? Math.sqrt(acc[k] / cnt) * 2 / wsum : 0; }
+    return { freq, amp, db: amp.map(a => 20 * Math.log10(a + 1e-6)), N, windows: cnt };
+  }
+
+  /** Throttle (or time) vs frequency matrix */
+  function heatmap(x, throttle, fs, s, e, opts = {}) {
+    const N = opts.N || fftSizeFor(fs), w = hann(N), hop = N >> 2, bins = N >> 1, tb = opts.tbins || 50;
+    const maxF = Math.min(fs / 2, opts.maxF || 1000); const fb = Math.min(bins, Math.ceil(maxF / (fs / N)));
+    const acc = Array.from({ length: tb }, () => new Float64Array(fb)); const cnt = new Float64Array(tb);
+    const re = new Float64Array(N), im = new Float64Array(N);
+    let wsum = 0; for (let i = 0; i < N; i++) wsum += w[i];
+    for (let st = s; st + N <= e; st += hop) {
+      const th = mean(throttle, st, st + N); const b = clamp(Math.floor(th / 100 * tb), 0, tb - 1);
+      const m = mean(x, st, st + N);
+      for (let i = 0; i < N; i++) { re[i] = (x[st + i] - m) * w[i]; im[i] = 0; }
+      fft(re, im);
+      const row = acc[b]; for (let k = 0; k < fb; k++) row[k] += Math.sqrt(re[k] * re[k] + im[k] * im[k]) * 2 / wsum;
+      cnt[b]++;
+    }
+    for (let b = 0; b < tb; b++) if (cnt[b]) for (let k = 0; k < fb; k++) acc[b][k] /= cnt[b];
+    return { m: acc, cnt, fstep: fs / N, fbins: fb, tbins: tb, maxF: fb * fs / N };
+  }
+
+  // ---------- Step response (Wiener deconvolution) ----------
+  function stepResponse(sp, gy, fs, s, e, opts = {}) {
+    const winSec = opts.win || 1.0, respSec = opts.resp || 0.5, cut = opts.cutHz || 25;
+    const L = Math.round(winSec * fs), R = Math.round(respSec * fs);
+    if (e - s < L * 2) return null;
+    const N = nextPow2(L * 2);
+    // Tukey window
+    const tw = new Float64Array(L), a = 0.5; for (let i = 0; i < L; i++) { const x = i / (L - 1); tw[i] = x < a / 2 ? 0.5 * (1 + Math.cos(2 * Math.PI / a * (x - a / 2))) : x > 1 - a / 2 ? 0.5 * (1 + Math.cos(2 * Math.PI / a * (x - 1 + a / 2))) : 1; }
+    // SNR mask: high SNR under cut freq, rolling off above
+    const sn = new Float64Array(N); for (let k = 0; k < N; k++) { const f = Math.min(k, N - k) * fs / N; const r = clamp((f - cut) / cut, 0, 1); sn[k] = 10 * (1 - r) + 1e-9; }
+    const hop = Math.round(L / 4); const resps = [], weights = [], maxIn = [];
+    const ir = new Float64Array(N), ii = new Float64Array(N), or = new Float64Array(N), oi = new Float64Array(N);
+    for (let st = s; st + L <= e; st += hop) {
+      let mx = 0; for (let i = st; i < st + L; i++) mx = Math.max(mx, Math.abs(sp[i]));
+      if (mx < (opts.minInput || 20)) continue;
+      ir.fill(0); ii.fill(0); or.fill(0); oi.fill(0);
+      for (let i = 0; i < L; i++) { ir[i] = sp[st + i] * tw[i]; or[i] = gy[st + i] * tw[i]; }
+      fft(ir, ii); fft(or, oi);
+      // H = G * conj(I) / (|I|^2 + 1/sn)
+      for (let k = 0; k < N; k++) {
+        const den = ir[k] * ir[k] + ii[k] * ii[k] + 1 / sn[k];
+        const rr = (or[k] * ir[k] + oi[k] * ii[k]) / den, ri = (oi[k] * ir[k] - or[k] * ii[k]) / den;
+        or[k] = rr; oi[k] = ri;
+      }
+      ifft(or, oi);
+      const step = new Float64Array(R); let c = 0; for (let i = 0; i < R; i++) { c += or[i]; step[i] = c; }
+      resps.push(step); maxIn.push(mx);
+    }
+    if (resps.length < 3) return null;
+    // Reject outliers: keep responses whose steady-state is plausible
+    const good = []; for (let i = 0; i < resps.length; i++) { const ss = mean(resps[i], Math.round(R * 0.4), R); if (ss > 0.4 && ss < 1.6) good.push(i); }
+    if (good.length < 3) return null;
+    const lo = good.filter(i => maxIn[i] < 500), use = lo.length >= 3 ? lo : good;
+    const avg = new Float64Array(R); for (const i of use) for (let k = 0; k < R; k++) avg[k] += resps[i][k] / use.length;
+    // spread (std) for confidence band
+    const sd = new Float64Array(R); for (const i of use) for (let k = 0; k < R; k++) sd[k] += (resps[i][k] - avg[k]) ** 2 / use.length; for (let k = 0; k < R; k++) sd[k] = Math.sqrt(sd[k]);
+    const tms = Array.from({ length: R }, (_, i) => i / fs * 1000);
+    return { t: tms, y: avg, sd, n: use.length, metrics: stepMetrics(avg, fs) };
+  }
+
+  function stepMetrics(y, fs) {
+    const R = y.length, at = ms => Math.min(R - 1, Math.round(ms / 1000 * fs));
+    const ss = median(y.subarray(at(150), R));
+    let peak = -Infinity, peakI = 0; for (let i = 0; i <= at(150); i++) if (y[i] > peak) { peak = y[i]; peakI = i; }
+    let d50 = null; for (let i = 0; i < R; i++) if (y[i] >= 0.5 * ss) { d50 = i / fs * 1000; break; }
+    let r90 = null; for (let i = 0; i < R; i++) if (y[i] >= 0.9 * ss) { r90 = i / fs * 1000; break; }
+    const overshoot = ss > 0 ? (peak / ss - 1) * 100 : 0;
+    let mn = Infinity; for (let i = peakI; i <= Math.min(R - 1, peakI + at(80)); i++) mn = Math.min(mn, y[i]);
+    const bounce = ss > 0 ? Math.max(0, (1 - mn / ss) * 100) : 0;
+    // tail wobble = std over 150-500ms (consistency/low-freq oscillation)
+    const tail = y.subarray(at(150), R); const tm = mean(tail); let tv = 0; for (const v of tail) tv += (v - tm) ** 2; const wobble = Math.sqrt(tv / tail.length) * 100;
+    let settle = null; for (let i = at(250); i >= 0; i--) if (Math.abs(y[i] - ss) > 0.1 * ss) { settle = (i + 1) / fs * 1000; break; }
+    return { steady: ss, peak, peakMs: peakI / fs * 1000, overshoot, bounce, wobble, delay50: d50, rise90: r90, settleMs: settle };
+  }
+
+  // ---------- Cross-correlation lag (ms) ----------
+  function lagMs(a0, b0, fs, s0, e0, maxLagMs = 40, hpHz = 0) {
+    let a = a0, b = b0, s = s0, e = e0;
+    if (hpHz) { a = highpass(a0, fs, hpHz, s0, e0); b = highpass(b0, fs, hpHz, s0, e0); s = 0; e = a.length; }
+    const maxL = Math.round(maxLagMs / 1000 * fs); const step = Math.max(1, Math.floor((e - s) / 60000));
+    let best = -Infinity, bestL = 0;
+    const ma = mean(a, s, e), mb = mean(b, s, e);
+    const cc = [];
+    for (let L = 0; L <= maxL; L++) {
+      let c = 0; for (let i = s; i + L < e; i += step) c += (a[i] - ma) * (b[i + L] - mb);
+      cc.push(c); if (c > best) { best = c; bestL = L; }
+    }
+    // parabolic interpolation
+    let frac = 0; if (bestL > 0 && bestL < maxL) { const y0 = cc[bestL - 1], y1 = cc[bestL], y2 = cc[bestL + 1]; const d = y0 - 2 * y1 + y2; if (d) frac = 0.5 * (y0 - y2) / d; }
+    return (bestL + frac) / fs * 1000;
+  }
+
+  // ---------- simple one-pole highpass ----------
+  function highpass(x, fs, fc, s, e) { const o = new Float64Array(e - s); const rc = 1 / (2 * Math.PI * fc), dt = 1 / fs, al = rc / (rc + dt); let py = 0, px = x[s]; for (let i = s; i < e; i++) { const y = al * (py + x[i] - px); o[i - s] = y; py = y; px = x[i]; } return o; }
+  function lowpass(x, fs, fc) { const o = new Float64Array(x.length); const dt = 1 / fs, rc = 1 / (2 * Math.PI * fc), al = dt / (rc + dt); let y = x[0] || 0; for (let i = 0; i < x.length; i++) { y += al * (x[i] - y); o[i] = y; } return o; }
+
+  function bandEnergy(spec, f0, f1) { let t = 0, c = 0; for (let k = 0; k < spec.freq.length; k++) if (spec.freq[k] >= f0 && spec.freq[k] < f1) { t += spec.amp[k] ** 2; c++; } return Math.sqrt(t); }
+
+  // ---------- Peak finding in heatmap: classify motor vs fixed resonance ----------
+  function noisePeaks(hm, minF = 60) {
+    const k0 = Math.ceil(minF / hm.fstep);
+    const rows = [];
+    for (let b = 0; b < hm.tbins; b++) {
+      if (hm.cnt[b] < 3) continue;
+      const r = hm.m[b]; let best = 0, bi = -1;
+      // median floor
+      const fl = median(r.subarray(k0));
+      for (let k = k0; k < hm.fbins; k++) if (r[k] > best) { best = r[k]; bi = k; }
+      if (bi > 0) rows.push({ thr: (b + 0.5) / hm.tbins * 100, f: bi * hm.fstep, amp: best, snr: best / (fl + 1e-9), w: hm.cnt[b] });
+    }
+    if (rows.length < 3) return { rows, type: "unknown" };
+    // weighted linear fit f = a + b*thr
+    let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0; for (const r of rows) { sw += r.w; sx += r.w * r.thr; sy += r.w * r.f; sxx += r.w * r.thr * r.thr; sxy += r.w * r.thr * r.f; syy += r.w * r.f * r.f; }
+    const mx = sx / sw, my = sy / sw, vx = sxx / sw - mx * mx, vy = syy / sw - my * my, cv = sxy / sw - mx * my;
+    const corr = vx > 0 && vy > 0 ? cv / Math.sqrt(vx * vy) : 0; const slope = vx > 0 ? cv / vx : 0;
+    const fSpread = Math.sqrt(Math.max(0, vy));
+    const type = corr > 0.6 && slope > 1.5 ? "motor" : (fSpread < 0.12 * my ? "fixed" : "mixed");
+    const strong = rows.filter(r => r.snr > 4);
+    return { rows, corr, slope, meanF: my, fSpread, type, strongFrac: strong.length / rows.length, maxAmp: Math.max(...rows.map(r => r.amp)) };
+  }
+
+  // ---------- Propwash ----------
+  function propwash(fl, s, e) {
+    const { throttle, fs, gyro, setpoint } = fl; const out = { events: 0, score: null, perAxis: [0, 0, 0] };
+    const win = Math.round(0.25 * fs); const look = Math.round(0.1 * fs);
+    // error band-limited 20-90Hz-ish via highpass 15Hz on (gyro - setpoint)
+    const errHP = [0, 1].map(a => { const err = new Float64Array(e - s); for (let i = s; i < e; i++) err[i - s] = gyro[a][i] - setpoint[a][i]; return highpass(err, fs, 15, 0, err.length); });
+    const base = errHP.map(x => rms(x));
+    const sc = [];
+    for (let i = s + look; i < e - win; i++) {
+      const dthr = throttle[i] - throttle[i - look];
+      if (dthr < -15 && throttle[i - look] > 30) {
+        // find when throttle bottoms out
+        let j = i; while (j < e - win && throttle[j + 1] <= throttle[j]) j++;
+        const vals = errHP.map(x => rms(x, j - s, j - s + win));
+        sc.push((vals[0] / (base[0] + 1e-6) + vals[1] / (base[1] + 1e-6)) / 2);
+        out.perAxis[0] += vals[0]; out.perAxis[1] += vals[1];
+        out.events++; i = j + win;
+      }
+    }
+    if (out.events) { out.perAxis = out.perAxis.map(v => v / out.events); out.score = median(sc); out.rmsDps = (out.perAxis[0] + out.perAxis[1]) / 2; }
+    return out;
+  }
+
+  // ---------- Full analysis ----------
+  function analyze(fl, range) {
+    const [s, e] = range || fl.range; const fs = fl.fs; const res = { range: [s, e], fs, durationSec: (e - s) / fs };
+    const ax = [0, 1, 2];
+    res.spec = {
+      gyro: ax.map(a => welch(fl.gyro[a], fs, s, e)),
+      unfilt: fl.gyroUnfilt ? ax.map(a => welch(fl.gyroUnfilt[a], fs, s, e)) : null,
+      dterm: ax.map(a => fl.pidD[a] ? welch(fl.pidD[a], fs, s, e) : null),
+    };
+    const src = fl.gyroUnfilt || fl.gyro;
+    res.heat = {
+      src: fl.gyroUnfilt ? "unfiltered" : "filtered",
+      gyro: ax.map(a => heatmap(src[a], fl.throttle, fs, s, e)),
+      gyroFilt: ax.map(a => heatmap(fl.gyro[a], fl.throttle, fs, s, e)),
+      dterm: ax.map(a => fl.pidD[a] ? heatmap(fl.pidD[a], fl.throttle, fs, s, e) : null),
+    };
+    res.peaks = ax.map(a => noisePeaks(res.heat.gyro[a]));
+    res.step = ax.map(a => stepResponse(fl.setpoint[a], fl.gyro[a], fs, s, e));
+    res.lag = ax.map(a => res.step[a] ? res.step[a].metrics.delay50 : null);
+    res.filterDelay = fl.gyroUnfilt && fs >= 900 ? ax.map(a => lagMs(fl.gyroUnfilt[a], fl.gyro[a], fs, s, e, 12, 20)) : null;
+    // tracking error
+    res.trackErr = ax.map(a => { const d = new Float64Array(e - s); for (let i = s; i < e; i++) d[i - s] = Math.abs(fl.gyro[a][i] - fl.setpoint[a][i]); return pct(d, 0.9); });
+    // noise levels (deg/s RMS above 80 Hz)
+    const hf = (x) => { const y = highpass(x, fs, 80, s, e); return rms(y); };
+    res.noise = {
+      gyroHF: ax.map(a => hf(fl.gyro[a])),
+      unfiltHF: fl.gyroUnfilt ? ax.map(a => hf(fl.gyroUnfilt[a])) : null,
+      dtermHF: ax.map(a => fl.pidD[a] ? hf(fl.pidD[a]) : null),
+      unfiltLow: fl.gyroUnfilt ? ax.map(a => bandEnergy(res.spec.unfilt[a], 20, 80)) : null,
+    };
+    res.filterAttenuation = fl.gyroUnfilt ? ax.map(a => res.noise.gyroHF[a] / (res.noise.unfiltHF[a] + 1e-9)) : null;
+    // motors
+    const M = fl.motorPct; const nm = M.length;
+    let sat = 0, anySat = 0, total = e - s; const avg = new Float64Array(nm);
+    for (let i = s; i < e; i++) { let st = 0; for (let m = 0; m < nm; m++) { avg[m] += M[m][i]; if (M[m][i] >= 99) st = 1; } anySat += st; }
+    for (let m = 0; m < nm; m++) avg[m] /= total;
+    const mAvg = nm ? avg.reduce((x, y) => x + y, 0) / nm : 0;
+    res.motors = { count: nm, avg: Array.from(avg), mean: mAvg, satPct: anySat / total * 100, imbalance: nm ? Math.max(...avg) - Math.min(...avg) : 0, noise: M.map(m => hfMotor(m)) };
+    function hfMotor(m) { const y = highpass(m, fs, 100, s, e); return rms(y); }
+    // I-term offset in steady flight (roll/pitch)
+    res.iterm = ax.map(a => fl.pidI[a] ? mean(fl.pidI[a], s, e) : null);
+    res.throttle = { mean: mean(fl.throttle, s, e), p95: pct(fl.throttle.subarray(s, e), 0.95), hoverEst: pct(fl.throttle.subarray(s, e), 0.35) };
+    res.prop = propwash(fl, s, e);
+    // high-throttle oscillation (TPA): low-mid band error at >70% vs <50%
+    res.tpa = tpaCheck(fl, s, e);
+    // stick activity
+    res.stickActivity = ax.map(a => pct(Float64Array.from(fl.setpoint[a].subarray(s, e), Math.abs), 0.98));
+    if (fl.vbat) { const v = fl.vbat.subarray(s, e); res.vbat = { start: pct(v, 0.9), min: pct(v, 0.01), sagPct: 0 }; }
+    return res;
+  }
+
+  function tpaCheck(fl, s, e) {
+    const { fs, throttle, gyro, setpoint } = fl;
+    const errs = [0, 1].map(a => { const err = new Float64Array(e - s); for (let i = s; i < e; i++) err[i - s] = gyro[a][i] - setpoint[a][i]; return highpass(err, fs, 20, 0, err.length); });
+    let hi = 0, hc = 0, mid = 0, mc = 0;
+    for (let i = 0; i < e - s; i++) { const th = throttle[i + s]; const v = (errs[0][i] ** 2 + errs[1][i] ** 2) / 2; if (th > 70) { hi += v; hc++; } else if (th > 25 && th < 55) { mid += v; mc++; } }
+    return { hiRms: hc > fs * 0.3 ? Math.sqrt(hi / hc) : null, midRms: mc ? Math.sqrt(mid / mc) : null, hiSec: hc / fs };
+  }
+
+  return { fft, welch, heatmap, stepResponse, buildFlight, analyze, lagMs, lowpass, mean, rms, pct, median, clamp };
+})();
+if (typeof module !== "undefined") module.exports = AN;
+
+/* ============================================================
+ * Tuning advisor: turns analysis into ranked, actionable advice
+ * and a ready-to-paste Betaflight CLI block.
+ * ============================================================ */
+const ADV = (() => {
+  const AX = ["roll", "pitch", "yaw"];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const r5 = v => Math.round(v / 5) * 5;
+  const f1 = v => (v == null || !isFinite(v)) ? "–" : (+v).toFixed(1);
+  const f0 = v => (v == null || !isFinite(v)) ? "–" : Math.round(v).toString();
+
+  // score helpers: 100 at good, 0 at bad (linear)
+  const sc = (v, good, bad) => v == null ? null : clamp(100 * (bad - v) / (bad - good), 0, 100);
+
+  function fwInfo(fl) {
+    const f = fl.fw; const v = f.major >= 2000 ? f.major * 100 + f.minor : f.major * 10000 + f.minor * 100 + f.patch; // 2025.12 -> 202512; 4.5.1 -> 40501
+    const modern2025 = f.major >= 2025;
+    const ge43 = modern2025 || f.major > 4 || (f.major === 4 && f.minor >= 3);
+    return { v, modern2025, ge43, ge42: modern2025 || f.major > 4 || (f.major === 4 && f.minor >= 2), label: `${f.name} ${f.str}` };
+  }
+
+  function advise(fl, an) {
+    const fw = fwInfo(fl), cfg = fl.cfg;
+    const findings = [];
+    const add = (o) => findings.push(Object.assign({ severity: "info", area: "General", cli: [], actions: [] }, o));
+    const ffOn = cfg.pids.some(p => p.F > 0) || fl.pidF.some(x => x);
+
+    // ---------- Data quality ----------
+    const dq = [];
+    if (an.durationSec < 20) dq.push({ level: "warn", text: `Only ${f0(an.durationSec)} s of flight found — fly at least 60–90 s for reliable results.` });
+    if (fl.fs < 900) dq.push({ level: "warn", text: `Log rate is ${f0(fl.fs)} Hz, so frequencies above ${f0(fl.fs / 2)} Hz are invisible. Log at 2 kHz for full noise analysis.`, cli: fw.ge43 ? ["set blackbox_sample_rate = 1/2"] : [] });
+    if (!fl.gyroUnfilt) dq.push({ level: "warn", text: fw.modern2025 ? "No unfiltered gyro in this log. Enable the 'Gyro (unfiltered)' field on the Blackbox tab so noise sources and filter delay can be measured." : "No unfiltered gyro in this log. Set debug mode to GYRO_SCALED so noise sources and filter delay can be measured.", cli: fw.modern2025 ? [] : ["set debug_mode = GYRO_SCALED"] });
+    const stickMax = Math.max(an.stickActivity[0], an.stickActivity[1]);
+    if (stickMax < 80) dq.push({ level: "warn", text: `Very little stick input (peak ~${f0(stickMax)}°/s). Step-response results need snap rolls, flips and sharp stick moves.` });
+    if (fl.spSource !== "logged") dq.push({ level: "info", text: "Setpoint was reconstructed from rcCommand and rates (older firmware). Step response is still valid but slightly less precise." });
+    if (fl.stats && fl.stats.corrupt > 50) dq.push({ level: "warn", text: `${fl.stats.corrupt} corrupt frames were skipped. The log may have dropouts — try a lower logging rate or check the flash/SD.` });
+
+    // ---------- Per-axis PID analysis ----------
+    const mult = AX.map(() => ({ P: 1, I: 1, D: 1, F: 1, why: { P: [], I: [], D: [], F: [] } }));
+    const noiseD = an.noise.dtermHF; // D-term HF RMS
+    const dNoisy = a => noiseD[a] != null && noiseD[a] > 7;
+    const dVeryNoisy = a => noiseD[a] != null && noiseD[a] > 11;
+    const stepScores = [];
+
+    const conf = AX.map((_, a) => { const st = an.step[a]; if (!st) return "none"; const act = an.stickActivity[a]; return st.n >= 40 && act >= 150 ? "high" : st.n >= 20 && act >= 60 ? "medium" : "low"; });
+    const multSnapshot = () => mult.map(m => ({ P: m.P, I: m.I, D: m.D, F: m.F }));
+    for (const a of [0, 1, 2]) {
+      const st = an.step[a]; if (!st) continue;
+      const m = st.metrics, name = AX[a], yaw = a === 2;
+      const nFind = findings.length, before = multSnapshot()[a];
+      const osLimit = yaw ? 30 : (ffOn ? 18 : 12);
+      const sc1 = sc(m.overshoot, osLimit * 0.6, osLimit * 3), sc2 = sc(m.bounce, 3, 25), sc3 = sc(m.wobble, 3, 12), sc4 = sc(Math.abs(1 - m.steady) * 100, 3, 20);
+      if (!yaw) stepScores.push(0.4 * sc1 + 0.3 * sc2 + 0.15 * sc3 + 0.15 * sc4);
+      const ev = `Peak ${f0(m.overshoot)}% over target at ${f0(m.peakMs)} ms, bounce-back ${f0(m.bounce)}%, settles at ${m.steady.toFixed(2)}, ${st.n} stick moves averaged.`;
+
+      if (yaw) {
+        if (m.overshoot > 45 && m.bounce > 12) { mult[a].P *= 0.9; mult[a].why.P.push("yaw overshoot"); add({ severity: "medium", area: "Yaw", axis: a, title: "Yaw overshoots and snaps back", detail: ev, actions: ["Lower yaw P by about 10%."] }); }
+        if (m.steady < 0.88) { mult[a].I *= 1.15; mult[a].why.I.push("yaw undershoot"); add({ severity: "low", area: "Yaw", axis: a, title: "Yaw settles short of target", detail: ev, actions: ["Raise yaw I by about 15% so yaw holds heading through throttle changes."] }); }
+        if (conf[a] === "low") { Object.assign(mult[a], before); for (let k = nFind; k < findings.length; k++) { findings[k].lowConfidence = true; findings[k].severity = "low"; } }
+        continue;
+      }
+
+      if (m.bounce > 8 || (m.overshoot > osLimit * 1.6 && m.bounce > 4)) {
+        // under-damped
+        const sev = m.bounce > 18 || m.overshoot > osLimit * 3 ? "high" : "medium";
+        if (!dNoisy(a)) {
+          const k = m.bounce > 18 ? 1.15 : 1.1; mult[a].D *= k; mult[a].why.D.push("damp bounce-back");
+          add({ severity: sev, area: "PID", axis: a, title: `${cap(name)} is under-damped — it overshoots then bounces back`, detail: ev, actions: [`Raise ${name} D by about ${Math.round((k - 1) * 100)}% to damp the bounce.`, `D-term noise is OK (${f1(noiseD[a])}), so there's room for more D.`] });
+        } else {
+          mult[a].P *= 0.9; mult[a].why.P.push("bounce with noisy D");
+          add({ severity: sev, area: "PID", axis: a, title: `${cap(name)} bounces, but D-term is already noisy`, detail: ev + ` D-term noise ${f1(noiseD[a])} is high, so adding D would heat the motors.`, actions: [`Lower ${name} P by about 10% instead of raising D.`, "Recheck after fixing the noise issues below — you may get room for more D."] });
+        }
+      } else if (m.overshoot > osLimit && ffOn) {
+        mult[a].F *= m.overshoot > osLimit * 2 ? 0.8 : 0.9; mult[a].why.F.push("smooth overshoot");
+        add({ severity: m.overshoot > osLimit * 2 ? "medium" : "low", area: "PID", axis: a, title: `${cap(name)} overshoots cleanly (feedforward-driven)`, detail: ev + " The overshoot decays smoothly with little bounce, which points at feedforward rather than a P/D imbalance.", actions: [`Lower ${name} feedforward by ${m.overshoot > osLimit * 2 ? 20 : 10}% for a crisper stop. Leave it if you like the snappy feel.`] });
+      } else if (m.overshoot > osLimit) {
+        if (!dNoisy(a)) { mult[a].D *= 1.1; mult[a].why.D.push("overshoot"); }
+        else { mult[a].P *= 0.92; mult[a].why.P.push("overshoot with noisy D"); }
+        add({ severity: "medium", area: "PID", axis: a, title: `${cap(name)} overshoots`, detail: ev, actions: [dNoisy(a) ? `D-term is already noisy (${f1(noiseD[a])}), so lower ${name} P by about 8% instead of adding D.` : `Raise ${name} D by about 10%.`] });
+      } else if (m.overshoot < 3 && m.delay50 != null && m.delay50 > 14) {
+        mult[a].P *= 1.1; mult[a].why.P.push("sluggish");
+        if (ffOn) { mult[a].F *= 1.1; mult[a].why.F.push("sluggish"); }
+        add({ severity: "medium", area: "PID", axis: a, title: `${cap(name)} feels soft / slow to respond`, detail: ev + ` It takes ${f0(m.delay50)} ms to reach 50%.`, actions: [`Raise ${name} P by about 10%${ffOn ? " and feedforward by 10%" : ""} for a sharper response.`] });
+      }
+      if (m.steady < 0.9) {
+        mult[a].I *= 1.15; mult[a].why.I.push("undershoot");
+        add({ severity: "low", area: "PID", axis: a, title: `${cap(name)} doesn't fully reach the target rate`, detail: ev, actions: [`Raise ${name} I by about 15%.`] });
+      } else if (m.steady > 1.1 && m.wobble > 6) {
+        mult[a].I *= 0.9; mult[a].why.I.push("I overshoot");
+        add({ severity: "low", area: "PID", axis: a, title: `${cap(name)} I-term overshoots / slow wobble`, detail: ev, actions: [`Lower ${name} I by about 10%, or raise iterm_relax_cutoff slightly.`] });
+      }
+      if (dVeryNoisy(a) && !(mult[a].D > 1)) {
+        mult[a].D *= 0.9; mult[a].why.D.push("D-term noise");
+      }
+      if (conf[a] === "low") {
+        Object.assign(mult[a], before);
+        for (let k = nFind; k < findings.length; k++) { findings[k].lowConfidence = true; findings[k].severity = "low"; findings[k].actions.push("Low confidence: not enough stick input on this axis. Fly a pack with sharp flips and rolls before changing anything."); }
+      }
+    }
+
+    // roll vs pitch balance
+    if (an.step[0] && an.step[1]) {
+      const r = an.step[0].metrics, p = an.step[1].metrics;
+      if (p.bounce - r.bounce > 8 && !dNoisy(1)) add({ severity: "low", area: "PID", title: "Pitch is less damped than roll", detail: `Pitch bounce-back ${f0(p.bounce)}% vs roll ${f0(r.bounce)}%. Pitch has more inertia on most frames and usually needs more D than roll.`, actions: ["Raise the Pitch:Roll D ratio (pitch D slider) by ~10%."] });
+    }
+
+    // ---------- Noise & filtering ----------
+    const gHF = an.noise.gyroHF, uHF = an.noise.unfiltHF;
+    const worstG = Math.max(gHF[0], gHF[1]), worstU = uHF ? Math.max(uHF[0], uHF[1]) : null;
+    const worstD = Math.max(noiseD[0] || 0, noiseD[1] || 0);
+    const filterCli = [];
+    const sl = cfg.sliders;
+    const simpFilters = sl.gyroFilter === 1 && sl.gyroMult != null;
+    const pk = an.peaks;
+    const motorPeak = pk.slice(0, 2).some(p => p.type === "motor" && p.strongFrac > 0.4);
+    const fixedPk = pk.slice(0, 2).find(p => p.type === "fixed" && p.strongFrac > 0.5 && p.meanF > 70);
+    const rpmOn = cfg.dshotBidir === 1 && (cfg.rpmHarmonics == null || cfg.rpmHarmonics > 0);
+
+    if (worstG > 4 || worstD > 11) {
+      add({ severity: "high", area: "Noise", title: "Filtered gyro / D-term is noisy — motors will run hot", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS above 80 Hz, D-term noise ${f1(worstD)}. Healthy is under ~2°/s and ~6.`, actions: ["Check for bent props, loose motor screws, a loose stack or a flapping antenna/strap first. Filters can't fix mechanical problems.", simpFilters ? "Then lower the gyro and D-term filter sliders by ~20% (more filtering)." : "Then lower gyro_lpf1 / dterm_lpf1 cutoffs by ~20%.", "Feel the motors after a 30 s hover. If they're hot, land and fix noise before flying hard."] });
+      if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * 0.8), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * 0.8), 10, 200)}`); }
+    } else if (worstG > 2.2 || worstD > 7) {
+      add({ severity: "medium", area: "Noise", title: "Noise is a bit elevated", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS, D-term ${f1(worstD)}.`, actions: ["Inspect props and motor bells. A small filter increase (slider -10%) will cool things down if the hardware is fine."] });
+    }
+
+    if (motorPeak && !rpmOn && fl.isBF) {
+      const p = pk.find(x => x.type === "motor");
+      add({ severity: "high", area: "Filters", title: "Motor noise tracks throttle, but the RPM filter is off", detail: `The main noise peak moves with throttle (correlation ${f1(p.corr)}, ~${f0(p.meanF)} Hz average). That's motor noise, and the RPM filter removes it with almost no delay.`, actions: ["Enable bidirectional DShot and the RPM filter (needs BLHeli_32, Bluejay or AM32 ESCs).", "Check motor_poles matches your motors (usually 14 for 22xx–28xx)."], cli: fw.ge43 ? ["set dshot_bidir = ON", "set rpm_filter_harmonics = 3", `set motor_poles = ${cfg.motorPoles || 14}`] : ["set dshot_bidir = ON", "set gyro_rpm_notch_harmonics = 3", `set motor_poles = ${cfg.motorPoles || 14}`] });
+    } else if (motorPeak && rpmOn && worstU != null && worstU > 15) {
+      add({ severity: "medium", area: "Filters", title: "Strong motor noise despite the RPM filter", detail: `Unfiltered gyro noise ${f1(worstU)}°/s RMS, peak tracking throttle at ~${f0(pk[0].meanF)} Hz.`, actions: ["Likely a damaged prop, bent motor shaft or worn bearing. Spin each motor by hand and swap props.", "Confirm motor_poles is correct — a wrong value makes the RPM filter miss its target."] });
+    }
+
+    if (fixedPk) {
+      const f = fixedPk.meanF, dn = cfg.dynNotch;
+      const covered = dn.min != null && dn.max != null && dn.min <= f * 0.85 && dn.max >= f * 1.15;
+      add({ severity: covered ? "low" : "medium", area: "Filters", title: `Frame resonance at ~${f0(f)} Hz`, detail: `A noise peak stays near ${f0(f)} Hz whatever the throttle, so it's mechanical (frame arm, stack or camera) rather than motor RPM. Dynamic notch range is ${dn.min ?? "?"}–${dn.max ?? "?"} Hz${covered ? " and covers it" : " and does NOT cover it"}.`, actions: covered ? ["The dynamic notch should catch this. Soft-mounting the stack or tightening arm screws will reduce it further."] : ["Widen the dynamic notch range to cover this peak."], cli: covered ? [] : [`set dyn_notch_min_hz = ${clamp(Math.min(dn.min || 9999, Math.round(f * 0.8 / 5) * 5), 60, 250)}`, `set dyn_notch_max_hz = ${Math.max(dn.max || 0, Math.round(f * 1.25 / 10) * 10)}`] });
+    }
+
+    // filter latency opportunity
+    if (an.filterDelay && worstG < 1.2 && worstD < 5 && (worstU == null || worstU < 10)) {
+      const fd = Math.max(an.filterDelay[0], an.filterDelay[1]);
+      if (fd > 1.8) {
+        add({ severity: "low", area: "Filters", title: "Clean quad — you can filter less for a sharper feel", detail: `Gyro filtering adds ~${fd.toFixed(1)} ms of delay, but the filtered signal is very clean (${f1(worstG)}°/s). There's headroom to cut filtering.`, actions: [simpFilters ? "Raise the gyro filter slider ~20% and the D-term slider ~10%, then check motor temps." : "Raise gyro_lpf1_static_hz ~20%, then check motor temps.", "Raise in small steps. Stop if motors come down warm or you hear a high-pitched whine."] });
+        if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * 1.2), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * 1.1), 10, 200)}`); }
+      }
+    }
+
+    // ---------- Propwash ----------
+    const pw = an.prop;
+    if (pw.events >= 3 && pw.rmsDps != null) {
+      if (pw.rmsDps > 6) {
+        const cli = [];
+        if (rpmOn && (cfg.dynIdle == null || cfg.dynIdle === 0) && fw.ge42) cli.push("set dyn_idle_min_rpm = 35");
+        add({ severity: pw.rmsDps > 10 ? "high" : "medium", area: "Propwash", title: "Propwash oscillation after throttle chops", detail: `Across ${pw.events} throttle chops, the wobble afterwards averaged ${f1(pw.rmsDps)}°/s RMS. Under 4 is good.`, actions: ["Raise D (and D-max / dynamic D) on roll and pitch — D is what fights propwash.", rpmOn && !cfg.dynIdle ? "Turn on dynamic idle (dyn_idle_min_rpm ≈ 30–40) to keep props loaded on low throttle." : "Make sure dynamic idle is on (with RPM filtering).", fw.ge43 ? "Try thrust_linear 20–30 for better low-throttle authority." : "Try a slightly higher idle."], cli });
+        for (const a of [0, 1]) if (!dNoisy(a) && mult[a].D < 1.1) { mult[a].D = Math.max(mult[a].D, 1.08); mult[a].why.D.push("propwash"); }
+      }
+    }
+
+    // ---------- Motors ----------
+    const mo = an.motors;
+    if (mo.satPct > 3) add({ severity: mo.satPct > 8 ? "high" : "medium", area: "Motors", title: "Motors are saturating", detail: `At least one motor was pinned at 100% for ${f1(mo.satPct)}% of the flight. When motors saturate, the PID loop loses authority and the quad can wobble or drift.`, actions: ["Usually down to very aggressive throws, a heavy build or tired batteries. Lower the master multiplier ~10%, or check the battery and motors.", "If it happens during punch-outs only, it's expected."] });
+    if (mo.count >= 4 && mo.imbalance > 7) {
+      const hi = mo.avg.indexOf(Math.max(...mo.avg)), lo = mo.avg.indexOf(Math.min(...mo.avg));
+      add({ severity: mo.imbalance > 12 ? "medium" : "low", area: "Motors", title: `Motor ${hi + 1} works ${f0(mo.imbalance)}% harder than motor ${lo + 1}`, detail: `Average outputs: ${mo.avg.map((v, i) => `M${i + 1} ${f0(v)}%`).join(", ")}.`, actions: ["Check the centre of gravity (battery position) and look for a damaged prop or tired motor on the busy corner.", "A small constant imbalance from the camera or battery weight is normal."] });
+    }
+
+    // ---------- TPA ----------
+    if (an.tpa.hiRms != null && an.tpa.midRms != null && an.tpa.hiSec > 2 && an.tpa.hiRms > 2.2 * an.tpa.midRms && an.tpa.hiRms > 4) {
+      add({ severity: "medium", area: "PID", title: "Oscillation grows at high throttle", detail: `Tracking wobble is ${f1(an.tpa.hiRms)}°/s above 70% throttle vs ${f1(an.tpa.midRms)}°/s mid-throttle.`, actions: ["Increase TPA so PIDs drop more at high throttle."], cli: [`set tpa_rate = ${clamp((cfg.tpaRate ?? 65) + 10, 0, 100)}`, `set tpa_breakpoint = ${clamp((cfg.tpaBreakpoint ?? 1350) - 50, 1000, 2000)}`] });
+    }
+
+    // ---------- I-term / CG ----------
+    if (an.iterm[1] != null && Math.abs(an.iterm[1]) > 25) add({ severity: "low", area: "Build", title: "Constant pitch I-term offset", detail: `Pitch I-term averages ${f0(an.iterm[1])} during the flight, which means the quad constantly fights a pitch torque.`, actions: ["Usually the centre of gravity is off fore/aft. Move the battery a little to balance it."] });
+
+    // ---------- Build CLI ----------
+    const pidCli = buildPidCli(fl, mult, fw, conf);
+
+    // ---------- Scores ----------
+    const trackScore = stepScores.length ? stepScores.reduce((x, y) => x + y, 0) / stepScores.length : null;
+    const noiseScore = (0.6 * sc(worstG, 1, 6) + 0.4 * sc(worstD, 3, 14));
+    const propScore = pw.rmsDps != null && pw.events >= 3 ? sc(pw.rmsDps, 3, 14) : null;
+    const motorScore = clamp(100 - Math.max(0, mo.satPct - 1) * 6 - Math.max(0, mo.imbalance - 5) * 3, 0, 100);
+    const parts = [[trackScore, 0.4], [noiseScore, 0.3], [propScore, 0.15], [motorScore, 0.15]].filter(p => p[0] != null);
+    const wsum = parts.reduce((s, p) => s + p[1], 0);
+    const overall = parts.reduce((s, p) => s + p[0] * p[1], 0) / wsum;
+
+    const order = { high: 0, medium: 1, low: 2, info: 3 };
+    findings.sort((a, b) => order[a.severity] - order[b.severity]);
+    if (!findings.some(f => f.severity === "high" || f.severity === "medium")) add(findings.some(f => f.lowConfidence) ? { severity: "info", area: "Summary", title: "No major problems — but fly a harder pack to confirm", detail: "Nothing serious stands out, but there wasn't enough stick input to judge the PID tune with confidence.", actions: ["Fly a 60–90 s pack with snap rolls, flips, punch-outs and throttle chops, then load that log."] } : { severity: "info", area: "Summary", title: "This tune is in good shape", detail: "No significant issues found. Any changes below are fine-tuning.", actions: ["Fly a couple more packs to confirm, then try the small tweaks if you want more."] });
+
+    const allCli = [];
+    const dqCli = dq.flatMap(d => d.cli || []);
+    const findingCli = findings.flatMap(f => f.cli || []);
+    const merged = [...new Set([...pidCli.lines, ...filterCli, ...findingCli])];
+    if (merged.length) { allCli.push(...merged); if (pidCli.needsApply) allCli.push("simplified_tuning apply"); }
+    const logCli = [...new Set(dqCli)];
+
+    return {
+      fw, scores: { overall, tracking: trackScore, noise: noiseScore, propwash: propScore, motors: motorScore },
+      findings, dataQuality: dq, mult, confidence: conf, pidTable: pidCli.table, cli: allCli, logCli, pidMode: pidCli.mode,
+    };
+  }
+
+  function cap(s) { return s[0].toUpperCase() + s.slice(1); }
+
+  function buildPidCli(fl, mult, fw, conf) {
+    const cfg = fl.cfg; const lines = []; const table = [];
+    const sl = cfg.sliders;
+    const changed = (m) => Math.abs(m - 1) >= 0.04;
+    // Proposed absolute values (for display) regardless of mode
+    for (const a of [0, 1, 2]) {
+      const p = cfg.pids[a], m = mult[a];
+      const row = { axis: AX[a], cur: { ...p }, next: {} };
+      row.next.P = Math.round(p.P * m.P); row.next.I = Math.round(p.I * m.I); row.next.D = Math.round(p.D * m.D);
+      row.next.F = p.F != null ? Math.round(p.F * m.F) : null;
+      row.next.Dmin = p.Dmin != null ? Math.round(p.Dmin * m.D) : null; row.next.Dmax = p.Dmax != null ? Math.round(p.Dmax * m.D) : null;
+      row.mult = m; table.push(row);
+    }
+    if (cfg.simplified > 0 && sl.master != null) {
+      // Express as slider changes
+      const rp = [0, 1];
+      const okAx = [0, 1].filter(a => conf[a] !== "low" && conf[a] !== "none");
+      if (!okAx.length) return { lines, table, mode: "sliders", needsApply: false };
+      const avg = k => okAx.reduce((t, a) => t + mult[a][k], 0) / okAx.length;
+      const set = (name, cur, k) => { if (cur == null) return; const nv = clamp(r5(cur * k), 0, 200); if (nv !== cur) lines.push(`set ${name} = ${nv}`); };
+      const dAvg = avg("D"), pAvg = avg("P"), iAvg = avg("I"), fAvg = avg("F");
+      if (changed(dAvg)) set("simplified_d_gain", sl.d, dAvg);
+      if (changed(pAvg)) set("simplified_pi_gain", sl.pi, pAvg);
+      if (changed(iAvg)) set("simplified_i_gain", sl.i, iAvg);
+      if (changed(fAvg)) set("simplified_feedforward_gain", sl.ff, fAvg);
+      if (okAx.length === 2) {
+        const pd = mult[1].D / mult[0].D; if (changed(pd)) set("simplified_pitch_d_gain", sl.pitchD, pd);
+        const pp = mult[1].P / mult[0].P; if (changed(pp)) set("simplified_pitch_pi_gain", sl.pitchPI, pp);
+      }
+      // yaw is only in RPY mode; if changes requested on yaw with RP mode, use raw
+      if (cfg.simplified === 1) { const m = mult[2]; const p = cfg.pids[2]; if (changed(m.P)) lines.push(`set p_yaw = ${Math.round(p.P * m.P)}`); if (changed(m.I)) lines.push(`set i_yaw = ${Math.round(p.I * m.I)}`); }
+      // Recompute the table to show the actual effect of the slider moves
+      const ratio = (name, cur) => { const l = lines.find(x => x.startsWith(`set ${name} =`)); return l && cur ? +l.split("=")[1] / cur : 1; };
+      const rD = ratio("simplified_d_gain", sl.d), rPI = ratio("simplified_pi_gain", sl.pi), rI = ratio("simplified_i_gain", sl.i), rF = ratio("simplified_feedforward_gain", sl.ff), rPD = ratio("simplified_pitch_d_gain", sl.pitchD), rPP = ratio("simplified_pitch_pi_gain", sl.pitchPI);
+      const axesAffected = cfg.simplified === 2 ? [0, 1, 2] : [0, 1];
+      for (const row of table) {
+        const a = AX.indexOf(row.axis), p = row.cur;
+        if (!axesAffected.includes(a)) continue;
+        const pd = a === 1 ? rPD : 1, pp = a === 1 ? rPP : 1;
+        row.next.P = Math.round(p.P * rPI * pp); row.next.I = Math.round(p.I * rPI * rI * pp); row.next.D = Math.round(p.D * rD * pd);
+        row.next.F = p.F != null ? Math.round(p.F * rF) : null;
+        if (p.Dmin != null) row.next.Dmin = Math.round(p.Dmin * rD * pd); if (p.Dmax != null) row.next.Dmax = Math.round(p.Dmax * rD * pd);
+      }
+      return { lines, table, mode: "sliders", needsApply: lines.some(l => l.includes("simplified_")) };
+    }
+    for (const a of [0, 1, 2]) {
+      const p = cfg.pids[a], m = mult[a], n = AX[a];
+      if (changed(m.P)) lines.push(`set p_${n} = ${Math.round(p.P * m.P)}`);
+      if (changed(m.I)) lines.push(`set i_${n} = ${Math.round(p.I * m.I)}`);
+      if (changed(m.D) && p.D > 0) {
+        lines.push(`set d_${n} = ${Math.round(p.D * m.D)}`);
+        if (fw.modern2025 && p.Dmax) lines.push(`set d_max_${n} = ${Math.round(p.Dmax * m.D)}`);
+        else if (!fw.modern2025 && p.Dmin) lines.push(`set d_min_${n} = ${Math.round(p.Dmin * m.D)}`);
+      }
+      if (changed(m.F) && p.F) lines.push(`set f_${n} = ${Math.round(p.F * m.F)}`);
+    }
+    return { lines, table, mode: "raw", needsApply: false };
+  }
+
+  return { advise, AX };
+})();
+if (typeof module !== "undefined") module.exports = ADV;
+
+/* ============================================================
+ * Holographic 3D quad: attitude replay + live telemetry HUD
+ * Requires THREE (r128 UMD). Degrades gracefully without it.
+ * ============================================================ */
+const HOLO = (() => {
+  const CYAN = 0x38e1ff, GREEN = 0x39ff88, PINK = 0xff2e97, AMBER = 0xffc23d;
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const has3D = () => typeof THREE !== "undefined";
+
+  // ---------- Attitude reconstruction from gyro (with gentle levelling) ----------
+  function buildAttitude(fl) {
+    const n = fl.n, fs = fl.fs, outHz = 120, step = Math.max(1, Math.round(fs / outHz));
+    const m = Math.floor(n / step);
+    const q = new Float32Array(m * 4), t = new Float32Array(m), idx = new Int32Array(m);
+    let w = 1, x = 0, y = 0, z = 0; // quaternion (three.js order x,y,z,w)
+    const D = Math.PI / 180;
+    const [gr, gp, gy] = fl.gyro;
+    for (let i = 0, k = 0; i < n; i++) {
+      const dt = i ? Math.min(0.02, Math.max(0, fl.t[i] - fl.t[i - 1])) : 0;
+      // body rates in three.js body frame: right=+X, up=+Y, forward=-Z
+      // BF: +roll = right wing down, +pitch = nose down, +yaw = nose right
+      const wx = -gp[i] * D, wy = -gy[i] * D, wz = -gr[i] * D;
+      const mag = Math.hypot(wx, wy, wz);
+      if (mag > 1e-9 && dt > 0) {
+        const h = mag * dt / 2, s = Math.sin(h) / mag, c = Math.cos(h);
+        const bx = wx * s, by = wy * s, bz = wz * s, bw = c;
+        // q = q * b (local rotation)
+        const nw = w * bw - x * bx - y * by - z * bz;
+        const nx = w * bx + x * bw + y * bz - z * by;
+        const ny = w * by - x * bz + y * bw + z * bx;
+        const nz = w * bz + x * by - y * bx + z * bw;
+        w = nw; x = nx; y = ny; z = nz;
+      }
+      // gentle levelling when cruising (stops drift without hiding flips)
+      if (Math.abs(gr[i]) < 40 && Math.abs(gp[i]) < 40 && dt > 0) {
+        // current up vector = q * (0,1,0)
+        const ux = 2 * (x * y - w * z), uy = 1 - 2 * (x * x + z * z), uz = 2 * (y * z + w * x);
+        // axis = up x worldY = (uz*0 - ... ) -> (−uz, 0, ux)
+        let ax = -uz, az = ux; const sn = Math.hypot(ax, az);
+        if (sn > 1e-6) {
+          const ang = Math.atan2(sn, uy) * Math.min(1, dt * 0.6); ax /= sn; az /= sn;
+          const h = ang / 2, s = Math.sin(h), bw = Math.cos(h), bx = ax * s, bz = az * s;
+          // q = b * q (world rotation)
+          // q = b(bx,0,bz,bw) * q(x,y,z,w)
+          const nw = bw * w - bx * x - bz * z;
+          const rx = bw * x + bx * w - bz * y;
+          const ry = bw * y - bx * z + bz * x;
+          const rz = bw * z + bx * y + bz * w;
+          w = nw; x = rx; y = ry; z = rz;
+        }
+      }
+      const nn = Math.hypot(w, x, y, z) || 1; w /= nn; x /= nn; y /= nn; z /= nn;
+      if (i % step === 0 && k < m) { q[k * 4] = x; q[k * 4 + 1] = y; q[k * 4 + 2] = z; q[k * 4 + 3] = w; t[k] = fl.t[i]; idx[k] = i; k++; }
+    }
+    return { q, t, idx, m };
+  }
+
+  // ---------- Worst moment: largest sustained tracking error (roll/pitch) ----------
+  function worstMoment(fl, range) {
+    const [s, e] = range, win = Math.max(1, Math.round(fl.fs * 0.15));
+    let best = -1, bi = s, acc = 0; const err = i => Math.abs(fl.gyro[0][i] - fl.setpoint[0][i]) + Math.abs(fl.gyro[1][i] - fl.setpoint[1][i]);
+    for (let i = s; i < e; i++) { acc += err(i); if (i - s >= win) acc -= err(i - win); if (acc > best) { best = acc; bi = i; } }
+    return Math.max(0, fl.t[bi] - 1.2);
+  }
+
+  // ---------- Scene ----------
+  function makeScene(canvas) {
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x05060d, 0.07);
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+    const add = (o) => { scene.add(o); return o; };
+
+    const fillMat = (c, o = 0.14) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const lineMat = (c, o = 0.95) => new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
+    function holo(geo, c = CYAN, fo = 0.12, lo = 0.9) {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(geo, fillMat(c, fo)));
+      g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), lineMat(c, lo)));
+      return g;
+    }
+
+    // projector base
+    const base = add(new THREE.Group()); base.position.y = -1.35;
+    const rings = [];
+    [[1.9, 1.95, 0.6], [1.45, 1.5, 0.35], [2.4, 2.42, 0.25]].forEach(([a, b, o], i) => {
+      const r = new THREE.Mesh(new THREE.RingGeometry(a, b, 96, 1, 0, i === 1 ? Math.PI * 1.4 : Math.PI * 2), fillMat(i === 1 ? GREEN : CYAN, o)); r.rotation.x = -Math.PI / 2; base.add(r); rings.push(r);
+    });
+    const ticks = new THREE.Group(); for (let i = 0; i < 48; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.02, i % 4 ? 0.08 : 0.18), fillMat(CYAN, 0.7)); const a = i / 48 * Math.PI * 2; m.position.set(Math.cos(a) * 2.15, 0, Math.sin(a) * 2.15); m.rotation.x = -Math.PI / 2; m.rotation.z = -a + Math.PI / 2; ticks.add(m); } base.add(ticks);
+    const grid = new THREE.GridHelper(12, 24, CYAN, CYAN); grid.material.transparent = true; grid.material.opacity = 0.12; grid.material.blending = THREE.AdditiveBlending; grid.position.y = -0.01; base.add(grid);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 0.5, 2.6, 48, 1, true), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { time: { value: 0 }, col: { value: new THREE.Color(CYAN) } },
+      vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} ",
+      fragmentShader: "uniform float time; uniform vec3 col; varying vec2 vUv; void main(){ float a = (1.0 - vUv.y) * 0.0 + vUv.y; float fade = pow(1.0 - vUv.y, 1.6) * 0.16; float lines = 0.55 + 0.45 * step(0.5, fract(vUv.y * 40.0 - time * 1.5)); gl_FragColor = vec4(col, fade * lines); }",
+    }));
+    beam.position.y = 1.3; base.add(beam);
+
+    // particles
+    const PN = 140, pg = new THREE.BufferGeometry(), pp = new Float32Array(PN * 3), pv = new Float32Array(PN);
+    for (let i = 0; i < PN; i++) { const r = Math.random() * 1.8, a = Math.random() * 6.28; pp[i * 3] = Math.cos(a) * r; pp[i * 3 + 1] = Math.random() * 3 - 1.3; pp[i * 3 + 2] = Math.sin(a) * r; pv[i] = 0.2 + Math.random() * 0.5; }
+    pg.setAttribute("position", new THREE.BufferAttribute(pp, 3));
+    const parts = add(new THREE.Points(pg, new THREE.PointsMaterial({ color: CYAN, size: 0.03, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false })));
+
+    // world-level horizon ring (shows tilt against it)
+    const horizon = add(new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.006, 6, 128), fillMat(GREEN, 0.5))); horizon.rotation.x = Math.PI / 2;
+
+    // quad
+    const quad = add(new THREE.Group());
+    const frame = new THREE.Group(); quad.add(frame);
+    const armGeo = new THREE.BoxGeometry(2.7, 0.07, 0.16);
+    [Math.PI / 4, -Math.PI / 4].forEach(r => { const a = holo(armGeo, CYAN, 0.1); a.rotation.y = r; frame.add(a); });
+    const body = holo(new THREE.BoxGeometry(0.62, 0.22, 1.05), CYAN, 0.16); body.position.y = 0.13; frame.add(body);
+    const stack = holo(new THREE.BoxGeometry(0.4, 0.12, 0.4), GREEN, 0.18); stack.position.y = 0.3; frame.add(stack);
+    const cam = holo(new THREE.BoxGeometry(0.24, 0.22, 0.2), PINK, 0.25, 1); cam.position.set(0, 0.16, -0.58); cam.rotation.x = -0.4; frame.add(cam);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.07, 20), fillMat(PINK, 0.9)); lens.position.set(0, 0.2, -0.69); lens.rotation.x = -0.4; frame.add(lens);
+    const batt = holo(new THREE.BoxGeometry(0.5, 0.28, 0.9), CYAN, 0.06, 0.5); batt.position.y = 0.48; frame.add(batt);
+    // motors: BF quad-X order: 1 RR, 2 FR, 3 RL, 4 FL  (forward = -Z)
+    const MP = [[0.95, 0.95], [0.95, -0.95], [-0.95, 0.95], [-0.95, -0.95]];
+    const motors = MP.map(([mx, mz], i) => {
+      const g = new THREE.Group(); g.position.set(mx, 0, mz); frame.add(g);
+      const bell = holo(new THREE.CylinderGeometry(0.17, 0.17, 0.2, 24), CYAN, 0.2); bell.position.y = 0.1; g.add(bell);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.62, 48), fillMat(mz < 0 ? PINK : CYAN, 0.06)); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.24; g.add(disc);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.63, 64), fillMat(mz < 0 ? PINK : CYAN, 0.55)); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.24; g.add(ring);
+      const prop = new THREE.Group(); prop.position.y = 0.25; g.add(prop);
+      for (let b = 0; b < 3; b++) { const bl = holo(new THREE.BoxGeometry(0.58, 0.01, 0.09), mz < 0 ? PINK : CYAN, 0.2, 0.8); bl.position.x = 0.29; const arm = new THREE.Group(); arm.rotation.y = b * Math.PI * 2 / 3; bl.rotation.x = 0.25; arm.add(bl); prop.add(arm); }
+      const thrust = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1, 24, 1, true), fillMat(GREEN, 0.0)); thrust.rotation.x = Math.PI; thrust.position.y = -0.55; g.add(thrust);
+      return { g, prop, thrust, ring, dir: (i === 0 || i === 3) ? 1 : -1, angle: 0 };
+    });
+    // labels for motors (small sprites)
+    function label(text, color) {
+      const c = document.createElement("canvas"); c.width = 64; c.height = 32; const x = c.getContext("2d"); x.font = "bold 20px sans-serif"; x.fillStyle = color; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(text, 32, 16);
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); s.scale.set(0.36, 0.18, 1); return s;
+    }
+    motors.forEach((m, i) => { const l = label("M" + (i + 1), "#b8ffd6"); l.position.set(0, 0.55, 0); m.g.add(l); });
+
+    let W = 0, H = 0;
+    function resize() { const r = canvas.parentElement.getBoundingClientRect(); if (r.width === W && r.height === H) return; W = r.width; H = r.height; renderer.setSize(W, H, false); camera.aspect = W / Math.max(1, H); camera.updateProjectionMatrix(); }
+
+    let orbit = 0.6, clock = 0;
+    const qTmp = new THREE.Quaternion();
+    function frameUpdate(dt, state) {
+      clock += dt; resize();
+      orbit += dt * 0.08;
+      const camR = W < 500 ? 7.2 : 6.2;
+      camera.position.set(Math.sin(orbit) * camR, 2.4 + Math.sin(clock * 0.3) * 0.15, Math.cos(orbit) * camR);
+      camera.lookAt(0, -0.1, 0);
+      rings[0].rotation.z += dt * 0.2; rings[1].rotation.z -= dt * 0.5; rings[2].rotation.z += dt * 0.05; ticks.rotation.y -= dt * 0.1;
+      beam.material.uniforms.time.value = clock;
+      for (let i = 0; i < PN; i++) { pp[i * 3 + 1] += pv[i] * dt; if (pp[i * 3 + 1] > 1.7) pp[i * 3 + 1] = -1.3; }
+      pg.attributes.position.needsUpdate = true;
+      quad.position.y = Math.sin(clock * 1.4) * 0.05;
+      if (state && state.q) { qTmp.set(state.q[0], state.q[1], state.q[2], state.q[3]); quad.quaternion.slerp(qTmp, Math.min(1, dt * 25)); }
+      else { quad.rotation.set(Math.sin(clock * 0.7) * 0.18, clock * 0.35, Math.sin(clock * 0.5) * 0.14); }
+      motors.forEach((m, i) => {
+        const pct = state ? Math.max(0, Math.min(100, state.motors[i] ?? 0)) : 35 + 10 * Math.sin(clock * 2 + i);
+        m.angle += m.dir * dt * (6 + pct * 0.9); m.prop.rotation.y = m.angle;
+        const h = 0.3 + pct / 100 * 1.3; m.thrust.scale.set(0.6 + pct / 250, h, 0.6 + pct / 250); m.thrust.position.y = -h / 2 - 0.02;
+        const c = pct < 50 ? new THREE.Color(GREEN) : pct < 80 ? new THREE.Color(AMBER) : new THREE.Color(PINK);
+        m.thrust.material.color = c; m.thrust.material.opacity = 0.05 + pct / 100 * 0.25;
+        m.ring.material.opacity = 0.3 + pct / 100 * 0.6;
+      });
+      renderer.render(scene, camera);
+    }
+    return { frameUpdate, renderer, dispose: () => renderer.dispose() };
+  }
+
+  // ---------- HUD controller ----------
+  function create(root, opts = {}) {
+    const canvas = root.querySelector("canvas.holo3d");
+    let scene = null;
+    if (has3D()) { try { scene = makeScene(canvas); } catch (e) { console.warn("WebGL unavailable", e); } }
+    if (!scene) root.classList.add("no3d");
+    let fl = null, att = null, play = !RM, speed = 1, tNow = 0, last = performance.now(), visible = true, raf = 0, ui = opts.ui || {};
+    const io = new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible) loop(); }, { threshold: 0.01 }); io.observe(root);
+
+    function setFlight(f, range) {
+      fl = f; att = buildAttitude(f); tNow = f.t[range ? range[0] : f.range[0]];
+      if (ui.scrub) { ui.scrub.min = 0; ui.scrub.max = f.t[f.n - 1].toFixed(2); ui.scrub.step = 0.01; }
+      loop();
+    }
+    function sampleAt(t) {
+      if (!att) return null; let lo = 0, hi = att.m - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (att.t[mid] < t) lo = mid + 1; else hi = mid; }
+      const k = lo, i = att.idx[k];
+      return { k, i, q: [att.q[k * 4], att.q[k * 4 + 1], att.q[k * 4 + 2], att.q[k * 4 + 3]], motors: fl.motorPct.map(m => m[i]) };
+    }
+    function loop() {
+      cancelAnimationFrame(raf);
+      const tickF = now => {
+        const dt = Math.min(0.05, (now - last) / 1000); last = now;
+        let st = null;
+        if (fl) {
+          if (play) { tNow += dt * speed; if (tNow > fl.t[fl.range[1] - 1]) tNow = fl.t[fl.range[0]]; }
+          st = sampleAt(tNow);
+          if (ui.onSample) ui.onSample(st, tNow);
+        }
+        if (scene) scene.frameUpdate(RM ? 0 : dt, st);
+        if (visible && (!RM || !fl)) raf = requestAnimationFrame(tickF);
+      };
+      last = performance.now(); raf = requestAnimationFrame(tickF);
+    }
+    loop();
+    return {
+      setFlight, seek: t => { tNow = t; if (RM) loop(); }, setPlay: p => { play = p; loop(); }, isPlaying: () => play, setSpeed: s => speed = s,
+      time: () => tNow, worst: () => fl ? worstMoment(fl, fl.range) : 0, has3D: !!scene,
+    };
+  }
+
+  return { create, buildAttitude };
+})();
+</script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const AXN = ["Roll", "Pitch", "Yaw"], AXK = ["--roll", "--pitch", "--yaw"];
+const css = v => getComputedStyle(document.body).getPropertyValue(v).trim();
+const col = v => { const d = document.createElement("i"); d.style.color = `var(${v})`; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+const f0 = v => v == null || !isFinite(v) ? "–" : Math.round(v).toString();
+const f1 = v => v == null || !isFinite(v) ? "–" : (+v).toFixed(1);
+const S = { file: null, name: "", flights: [], cur: -1, log: null, fl: null, an: null, adv: null, pinned: null, nzAxis: 0, flAxis: 0, view: null, sel: null, sample: false };
+try { const p = localStorage.getItem("tunelab.pinned"); if (p) S.pinned = JSON.parse(p); } catch (e) {}
+
+// ---------- Busy overlay ----------
+const busy = (on, t) => { $("#busy").classList.toggle("on", on); if (t) $("#busyT").textContent = t; if (on) $("#busyP").style.width = "0"; };
+const prog = f => $("#busyP").style.width = Math.round(f * 100) + "%";
+const tick = () => new Promise(r => setTimeout(r, 16));
+const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ease = t => 1 - Math.pow(1 - t, 3);
+const anims = new Map();
+function animate(key, dur, fn) { if (anims.has(key)) cancelAnimationFrame(anims.get(key)); if (RM) { fn(1); return; } const t0 = performance.now(); const step = now => { const p = Math.min(1, (now - t0) / dur); fn(ease(p)); if (p < 1) anims.set(key, requestAnimationFrame(step)); else anims.delete(key); }; anims.set(key, requestAnimationFrame(step)); }
+function countUp(el, to, dur = 1200) { if (to == null || !isFinite(to)) { el.textContent = "–"; return; } animate(el, dur, p => el.textContent = Math.round(to * p)); }
+
+// ---------- File loading ----------
+$("#openBtn").onclick = $("#openBtn2").onclick = () => $("#fileIn").click();
+$("#fileIn").onchange = e => { const f = e.target.files[0]; if (f) readFile(f); e.target.value = ""; };
+const drop = $("#drop");
+["dragover", "dragenter"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+document.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+$("#sampleBtn").onclick = async () => {
+  busy(true, "Fetching sample flight…");
+  try { const r = await fetch("sample.txt"); if (!r.ok) throw new Error("Sample not available"); const bin = atob((await r.text()).trim()); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); S.sample = true; await loadBuffer(b, "Sample: btfl_002.bbl (Betaflight 4.2, fc-blackbox test data)"); }
+  catch (e) { busy(false); $("#loadErr").textContent = "Couldn't load the sample: " + e.message; }
+};
+async function readFile(f) { busy(true, "Reading " + f.name + "…"); S.sample = false; const b = await f.arrayBuffer(); await loadBuffer(b, f.name); }
+
+async function loadBuffer(buf, name) {
+  $("#loadErr").textContent = "";
+  try {
+    await tick();
+    const file = BBL.decodeFile(buf);
+    if (!file.ranges.length) throw new Error("This doesn't look like a Betaflight blackbox log (no log header found).");
+    S.file = file; S.name = name;
+    // Probe flights: decode each quickly for duration
+    S.flights = [];
+    for (let i = 0; i < file.ranges.length; i++) {
+      const bytes = file.ranges[i].end - file.ranges[i].start;
+      S.flights.push({ i, bytes });
+    }
+    const usable = S.flights.filter(f => f.bytes > 20000);
+    if (!usable.length) throw new Error("The log contains no flights long enough to analyse (each is under a few seconds).");
+    const sel = $("#flightSel"); sel.innerHTML = usable.map((f, k) => `<option value="${f.i}">Flight ${k + 1} of ${usable.length} · ${(f.bytes / 1024 / 1024).toFixed(1)} MB</option>`).join("");
+    sel.hidden = usable.length < 2;
+    // pick the biggest flight first
+    const big = usable.reduce((a, b) => b.bytes > a.bytes ? b : a);
+    sel.value = big.i;
+    await loadFlight(big.i);
+  } catch (e) { busy(false); showEmpty(); $("#loadErr").textContent = e.message || String(e); console.error(e); }
+}
+$("#flightSel").onchange = e => loadFlight(+e.target.value);
+
+async function loadFlight(i) {
+  busy(true, "Decoding flight…"); await tick();
+  try {
+    const log = S.file.decode(i, { onProgress: prog });
+    if (log.rows < 500) throw new Error("This flight is too short to analyse.");
+    busy(true, "Analysing…"); prog(.5); await tick();
+    const fl = AN.buildFlight(log);
+    if (fl.range[1] - fl.range[0] < fl.fs * 3) throw new Error("Less than 3 seconds of actual flight was found in this log.");
+    S.cur = i; S.log = log; S.fl = fl; S.view = null; S.sel = null;
+    await runAnalysis(fl.range);
+  } catch (e) { busy(false); if (!S.an) showEmpty(); $("#loadErr").textContent = e.message || String(e); console.error(e); }
+}
+
+async function runAnalysis(range) {
+  busy(true, "Analysing…"); prog(.6); await tick();
+  S.an = AN.analyze(S.fl, range); prog(.9); await tick();
+  S.adv = ADV.advise(S.fl, S.an);
+  busy(false);
+  $("#empty").hidden = true; $("#report").hidden = false;
+  if (!S.holoFor || S.holoFor !== S.fl) { S.holoFor = S.fl; RMAX = rateMax(); setupHolo(); }
+  renderAll();
+}
+function showEmpty() { $("#empty").hidden = false; $("#report").hidden = true; }
+
+function typeCli(html) {
+  const pre = $("#cli"); pre.dataset.full = html;
+  if (RM) { pre.innerHTML = html; return; }
+  // type out plain characters while preserving the span markup
+  const tmp = document.createElement("div"); tmp.innerHTML = html; const total = tmp.textContent.length; let shown = 0;
+  const render = n => { let left = n; const walk = node => { if (node.nodeType === 3) { if (left <= 0) { node.textContent = ""; return; } if (node.textContent.length > left) node.textContent = node.textContent.slice(0, left); left -= node.textContent.length; } else [...node.childNodes].forEach(walk); }; const c = document.createElement("div"); c.innerHTML = html; walk(c); pre.innerHTML = c.innerHTML + (n < total ? '<span class="cur"></span>' : ""); };
+  clearInterval(pre._t); pre._t = setInterval(() => { shown += 3; render(shown); if (shown >= total) { clearInterval(pre._t); pre.innerHTML = html; } }, 16);
+}
+// ---------- Hologram ----------
+const idleHolo = HOLO.create($("#idleHolo"));
+let H = null;
+const PAUSE_SVG = '<svg width="14" height="14" viewBox="0 0 14 14" fill="#fff"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg>';
+const PLAY_SVG = '<svg width="14" height="14" viewBox="0 0 14 14" fill="#fff"><path d="M3 1L12 7L3 13Z"/></svg>';
+function setupHolo() {
+  const fl = S.fl;
+  // motor gauges laid out like a quad-X seen from above (front at top)
+  const n = fl.motorPct.length; const order = n === 4 ? [3, 1, 2, 0] : [...Array(n).keys()];
+  const CIR = 2 * Math.PI * 26;
+  $("#mxG").innerHTML = (n === 4 ? '<svg class="qo" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M25 25L75 75M75 25L25 75" stroke="rgba(56,225,255,.35)" stroke-width=".6"/><rect x="44" y="40" width="12" height="20" fill="none" stroke="rgba(56,225,255,.6)" stroke-width=".6"/><path d="M47 38L50 33L53 38" fill="none" stroke="#ff2e97" stroke-width=".8"/></svg>' : "") +
+    order.map(i => `<div class="mg"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6"/><circle id="mgA${i}" cx="32" cy="32" r="26" fill="none" stroke="#39ff88" stroke-width="6" stroke-linecap="round" stroke-dasharray="${CIR}" stroke-dashoffset="${CIR}" style="filter:drop-shadow(0 0 4px #39ff88)"/></svg><span id="mgT${i}">0</span><em>M${i + 1}</em></div>`).join("");
+  $("#rates").innerHTML = AXN.map((nm, a) => `<div class="r"><span>${nm}</span><div class="tk" style="color:var(${AXK[a]})"><i id="rtI${a}" style="background:var(${AXK[a]})"></i><b id="rtB${a}"></b></div><span class="v" id="rtV${a}">0</span></div>`).join("");
+  if (!H) {
+    H = HOLO.create($("#stage"), { ui: { scrub: $("#hScrub"), onSample } });
+    $("#hPlay").onclick = () => { H.setPlay(!H.isPlaying()); syncPlay(); };
+    $("#hScrub").oninput = e => { H.seek(+e.target.value); };
+    $("#hSpeed").onclick = e => { const b = e.target.closest("button"); if (!b) return; $("#hSpeed").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); H.setSpeed(+b.dataset.s); $("#hSpd").textContent = b.textContent + " speed"; };
+    $("#hWorst").onclick = () => { H.seek(H.worst()); H.setSpeed(0.25); $("#hSpeed").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.s === "0.25")); $("#hSpd").textContent = "¼× speed"; H.setPlay(true); syncPlay(); };
+  }
+  H.setFlight(fl);
+  syncPlay();
+}
+function syncPlay() { const p = H.isPlaying(); $("#hPlay").innerHTML = p ? PAUSE_SVG : PLAY_SVG; $("#hPlay").setAttribute("aria-label", p ? "Pause replay" : "Play replay"); }
+const rateMax = () => { const fl = S.fl; let m = 200; for (let a = 0; a < 3; a++) m = Math.max(m, AN.pct(Float64Array.from(fl.setpoint[a], Math.abs), 0.995)); return Math.min(2000, m); };
+let RMAX = 600, lastUi = 0;
+function onSample(st, t) {
+  if (!st || !S.fl) return;
+  const now = performance.now(); if (now - lastUi < 30) return; lastUi = now;
+  const fl = S.fl, i = st.i, [x, y, z, w] = st.q;
+  // up and right vectors -> roll / pitch (degrees)
+  const fy = -(2 * (y * z - w * x)), ry = 2 * (x * y + w * z), uy = 1 - 2 * (x * x + z * z);
+  const pitch = Math.asin(Math.max(-1, Math.min(1, fy))) * 180 / Math.PI, roll = Math.atan2(-ry, uy) * 180 / Math.PI;
+  $("#ahG").setAttribute("transform", `rotate(${(-roll).toFixed(1)}) translate(0 ${(pitch * 1.1).toFixed(1)})`);
+  $("#ahR").textContent = f0(roll) + "°"; $("#ahP").textContent = f0(pitch) + "°"; $("#ahT").textContent = f0(fl.throttle[i]) + "%";
+  $("#hTime").textContent = t.toFixed(1) + " s"; $("#hThr").textContent = "Throttle " + f0(fl.throttle[i]) + "%"; $("#hAtt").textContent = `Roll ${f0(roll)}° · Pitch ${f0(pitch)}°`;
+  if (document.activeElement !== $("#hScrub")) $("#hScrub").value = t.toFixed(2);
+  const CIR = 2 * Math.PI * 26;
+  fl.motorPct.forEach((m, k) => { const v = Math.max(0, Math.min(100, m[i])); const a = document.getElementById("mgA" + k); if (!a) return; a.setAttribute("stroke-dashoffset", CIR * (1 - v / 100)); const c = v < 50 ? "#39ff88" : v < 80 ? "#ffc23d" : "#ff2e97"; a.setAttribute("stroke", c); a.style.filter = `drop-shadow(0 0 4px ${c})`; document.getElementById("mgT" + k).textContent = Math.round(v); });
+  for (let a = 0; a < 3; a++) {
+    const g = fl.gyro[a][i], sp = fl.setpoint[a][i]; const gx = Math.max(-1, Math.min(1, g / RMAX)), sx = Math.max(-1, Math.min(1, sp / RMAX));
+    const bar = document.getElementById("rtI" + a); bar.style.left = (50 + Math.min(0, gx) * 50) + "%"; bar.style.width = Math.abs(gx) * 50 + "%";
+    document.getElementById("rtB" + a).style.left = `calc(${50 + sx * 50}% - 1px)`; document.getElementById("rtV" + a).textContent = f0(g) + "°/s";
+  }
+  drawScope(i);
+}
+function drawScope(i) {
+  const fl = S.fl, fig = $("#scope"); const { g, W, H: Hh } = setupCanvas(fig);
+  const span = Math.round(fl.fs * 2), s0 = Math.max(0, i - span);
+  let m = 50; for (let k = s0; k <= i; k++) m = Math.max(m, Math.abs(fl.gyro[0][k]), Math.abs(fl.setpoint[0][k]));
+  const X = k => (k - (i - span)) / span * W, Y = v => Hh / 2 - v / m * (Hh / 2 - 6);
+  g.strokeStyle = "rgba(56,225,255,.15)"; g.lineWidth = 1; for (let q = 1; q < 4; q++) { g.beginPath(); g.moveTo(0, Hh * q / 4); g.lineTo(W, Hh * q / 4); g.stroke(); }
+  const line = (arr, c, w, glow) => { g.strokeStyle = c; g.lineWidth = w; g.shadowColor = c; g.shadowBlur = glow; g.beginPath(); const st = Math.max(1, Math.floor(span / W)); for (let k = s0; k <= i; k += st) { const xx = X(k), yy = Y(arr[k]); k === s0 ? g.moveTo(xx, yy) : g.lineTo(xx, yy); } g.stroke(); g.shadowBlur = 0; };
+  line(fl.setpoint[0], "rgba(255,255,255,.8)", 1.2, 0); line(fl.gyro[0], "#39ff88", 1.6, 8);
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(W - 2, Y(fl.gyro[0][i]), 3, 0, 7); g.fill();
+}
+// ---------- Tabs ----------
+$("#tabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t === b)); document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "p-" + b.dataset.p)); drawVisible(true); };
+const segInit = (id, key, fn) => $(id).onclick = e => { const b = e.target.closest("button"); if (!b) return; $(id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); S[key] = +b.dataset.a; fn(); };
+segInit("#nzAxis", "nzAxis", () => animate("nz", 800, p => drawNoise(p))); segInit("#flAxis", "flAxis", () => animate("fl", 700, p => drawTrace(p)));
+
+// ---------- Canvas chart core ----------
+function setupCanvas(fig) {
+  const c = fig.querySelector("canvas"), dpr = window.devicePixelRatio || 1, W = fig.clientWidth, H = fig.clientHeight;
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  return { c, g, W, H };
+}
+function niceTicks(a, b, n) { const span = b - a || 1, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0))), r = step0 / mag; const step = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag; const out = []; for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10)); return out; }
+function axes(g, box, xr, yr, opt = {}) {
+  const ink = col("--mute"), line = col("--line");
+  g.font = "12px Inter, system-ui, sans-serif"; g.lineWidth = 1;
+  const X = v => box.x + (v - xr[0]) / (xr[1] - xr[0]) * box.w, Y = v => box.y + box.h - (v - yr[0]) / (yr[1] - yr[0]) * box.h;
+  const xt = niceTicks(xr[0], xr[1], box.w < 360 ? 4 : 7), yt = niceTicks(yr[0], yr[1], box.h < 200 ? 4 : 6);
+  g.strokeStyle = line; g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top";
+  for (const v of xt) { const x = X(v); if (!opt.noGrid) { g.beginPath(); g.moveTo(x + .5, box.y); g.lineTo(x + .5, box.y + box.h); g.stroke(); } g.fillText((opt.xf || String)(v), x, box.y + box.h + 6); }
+  g.textAlign = "right"; g.textBaseline = "middle";
+  for (const v of yt) { const y = Y(v); if (!opt.noGrid) { g.beginPath(); g.moveTo(box.x, y + .5); g.lineTo(box.x + box.w, y + .5); g.stroke(); } g.fillText((opt.yf || String)(v), box.x - 6, y); }
+  g.textAlign = "left"; g.textBaseline = "alphabetic";
+  if (opt.xl) { g.textAlign = "right"; g.fillText(opt.xl, box.x + box.w, box.y + box.h + 34); g.textAlign = "left"; }
+  if (opt.yl) { g.save(); g.translate(14, box.y + box.h / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillText(opt.yl, 0, 0); g.restore(); }
+  return { X, Y };
+}
+function plotLine(g, X, Y, xs, ys, color, w = 2, dash, s = 0, e = ys.length) {
+  g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash || []); g.beginPath();
+  for (let i = s; i < e; i++) { const x = X(xs ? xs[i] : i), y = Y(ys[i]); i === s ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke(); g.setLineDash([]);
+}
+function hover(fig, fn) {
+  const c = fig.querySelector("canvas"), tip = fig.querySelector(".tip");
+  c.onmousemove = e => { const r = c.getBoundingClientRect(); const out = fn(e.clientX - r.left, e.clientY - r.top); if (!out) { tip.style.display = "none"; return; } tip.innerHTML = out; tip.style.display = "block"; const tx = Math.min(r.width - tip.offsetWidth - 4, e.clientX - r.left + 12); tip.style.left = Math.max(4, tx) + "px"; tip.style.top = Math.max(4, e.clientY - r.top - 34) + "px"; };
+  c.onmouseleave = () => tip.style.display = "none";
+}
+
+// ---------- Step response chart ----------
+function drawStep(fig, axesList, opts = {}) {
+  const { g, W, H } = setupCanvas(fig); const an = S.an;
+  const box = { x: 44, y: 12, w: W - 58, h: H - 52 };
+  let ymax = 1.3; for (const a of axesList) { const st = an.step[a]; if (st) for (const v of st.y) ymax = Math.max(ymax, v); }
+  ymax = Math.min(2.2, Math.ceil(ymax * 10) / 10 + 0.1);
+  const { X, Y } = axes(g, box, [0, 300], [0, ymax], { xf: v => v + "", xl: W > 400 ? "ms after stick move" : "", yf: v => v.toFixed(1) });
+  // ideal band
+  g.fillStyle = col("--zone"); g.fillRect(box.x, Y(1.05), box.w, Y(0.95) - Y(1.05));
+  g.strokeStyle = col("--ink"); g.globalAlpha = .5; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(box.x, Y(1)); g.lineTo(box.x + box.w, Y(1)); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  const P = opts.p == null ? 1 : opts.p;
+  for (const a of axesList) {
+    const st = an.step[a]; if (!st) continue; const c = col(AXK[a]); const n = st.t.findIndex(t => t > 300 * P); const e = Math.max(2, n < 0 ? st.t.length : n);
+    if (opts.band) { g.fillStyle = c; g.globalAlpha = .13; g.beginPath(); for (let i = 0; i < e; i++) g.lineTo(X(st.t[i]), Y(Math.min(ymax, st.y[i] + 2 * st.sd[i] / Math.sqrt(st.n)))); for (let i = e - 1; i >= 0; i--) g.lineTo(X(st.t[i]), Y(Math.max(0, st.y[i] - 2 * st.sd[i] / Math.sqrt(st.n)))); g.fill(); g.globalAlpha = 1; }
+    if (opts.pinned && S.pinned && S.pinned.step[a]) { const p = S.pinned.step[a]; const m = p.t.findIndex(t => t > 300); plotLine(g, X, Y, p.t, p.y, c, 1.6, [5, 4], 0, m < 0 ? p.t.length : m); }
+    g.shadowColor = c; g.shadowBlur = 12; plotLine(g, X, Y, st.t, st.y, c, axesList.length > 1 ? 2.4 : 2.6, null, 0, e); g.shadowBlur = 0;
+    if (P < 1) { const k = e - 1; g.fillStyle = "#fff"; g.shadowColor = c; g.shadowBlur = 18; g.beginPath(); g.arc(X(st.t[k]), Y(st.y[k]), 3.5, 0, 7); g.fill(); g.shadowBlur = 0; }
+  }
+  if (P < 1) { const x = X(300 * P); g.strokeStyle = "rgba(57,255,136,.35)"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, box.y); g.lineTo(x, box.y + box.h); g.stroke(); }
+  hover(fig, (mx) => { const t = (mx - box.x) / box.w * 300; if (t < 0 || t > 300) return null; return `${f0(t)} ms · ` + axesList.map(a => { const st = an.step[a]; if (!st) return ""; const k = Math.round(t / 1000 * S.an.fs); return `${AXN[a]} ${st.y[Math.min(k, st.y.length - 1)].toFixed(2)}`; }).filter(Boolean).join(" · "); });
+}
+
+// ---------- Heatmap ----------
+const CMAP = [[4, 6, 14], [30, 20, 90], [120, 30, 170], [255, 46, 151], [255, 194, 61], [200, 255, 220]];
+function cmap(t) { t = Math.max(0, Math.min(1, t)) * (CMAP.length - 1); const i = Math.min(CMAP.length - 2, Math.floor(t)), f = t - i, a = CMAP[i], b = CMAP[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }
+function drawHeat(fig, hm, range, overlay, P = 1) {
+  const { g, W, H } = setupCanvas(fig);
+  if (!hm) { g.fillStyle = col("--mute"); g.font = "14px Inter, sans-serif"; g.fillText("Not in this log", 20, 30); fig.querySelector("canvas").onmousemove = null; return; }
+  const box = { x: 44, y: 8, w: W - 54, h: H - 44 };
+  const tb = hm.tbins, fb = hm.fbins;
+  // log-scale amplitude, shared range
+  const [lo, hi] = range;
+  const img = g.createImageData(tb, fb); const minC = Math.max(4, Math.max(...hm.cnt) * 0.004);
+  for (let b = 0; b < tb; b++) for (let k = 0; k < fb; k++) {
+    const p = ((fb - 1 - k) * tb + b) * 4; const ok = hm.cnt[b] >= minC; const v = ok ? hm.m[b][k] : 0;
+    const t = ok ? (Math.log10(v + 1e-4) - lo) / (hi - lo) : -1;
+    const c = ok ? cmap(t) : [0, 0, 0]; img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = ok ? 255 : 22;
+  }
+  const off = document.createElement("canvas"); off.width = tb; off.height = fb; off.getContext("2d").putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = true;
+  const sw = Math.max(1, Math.round(tb * P)); g.drawImage(off, 0, 0, sw, fb, box.x, box.y, box.w * sw / tb, box.h);
+  if (P < 1) { const x = box.x + box.w * P; const gr = g.createLinearGradient(x - 30, 0, x, 0); gr.addColorStop(0, "rgba(57,255,136,0)"); gr.addColorStop(1, "rgba(57,255,136,.55)"); g.fillStyle = gr; g.fillRect(x - 30, box.y, 30, box.h); g.fillStyle = "#b8ffd6"; g.fillRect(x - 1, box.y, 2, box.h); }
+  const maxF = hm.maxF;
+  axes(g, box, [0, 100], [0, maxF], { noGrid: true, xf: v => v + "%", xl: W > 300 ? "throttle" : "", yf: v => v + "" });
+  if (overlay) overlay(g, box, maxF);
+  hover(fig, (mx, my) => { if (mx < box.x || mx > box.x + box.w || my < box.y || my > box.y + box.h) return null; const th = (mx - box.x) / box.w * 100, f = (1 - (my - box.y) / box.h) * maxF; const b = Math.min(tb - 1, Math.floor(th / 100 * tb)), k = Math.min(fb - 1, Math.floor(f / hm.fstep)); const v = hm.cnt[b] >= Math.max(4, Math.max(...hm.cnt) * 0.004) ? hm.m[b][k] : null; return `${f0(f)} Hz at ${f0(th)}% throttle${v != null ? " · " + f1(20 * Math.log10(v + 1e-6)) + " dB" : " · no data"}`; });
+}
+function heatRange(list) { let hi = -Infinity; const vals = []; for (const hm of list) if (hm) for (let b = 0; b < hm.tbins; b++) if (hm.cnt[b] >= Math.max(4, Math.max(...hm.cnt) * 0.004)) for (let k = 1; k < hm.fbins; k++) { const v = Math.log10(hm.m[b][k] + 1e-4); vals.push(v); } vals.sort((a, b) => a - b); return vals.length ? [vals[Math.floor(vals.length * 0.05)], vals[Math.floor(vals.length * 0.995)]] : [-2, 1]; }
+
+// ---------- Render everything ----------
+function renderAll() {
+  const { fl, an, adv } = S;
+  // strip
+  $("#fileMeta").textContent = S.name;
+  const flights = [...$("#flightSel").options]; const idx = flights.findIndex(o => +o.value === S.cur);
+  $("#crumb").innerHTML = `${S.sample ? '<span class="sample">Sample flight</span> ' : ""}${esc(fl.craft || "Unnamed craft")} · ${esc(fl.fwString)} · ${f0(an.durationSec)} s analysed at ${f0(fl.fs)} Hz${flights.length > 1 ? ` · flight ${idx + 1} of ${flights.length}` : ""}`;
+  const top = adv.findings[0];
+  $("#headline").textContent = top ? top.title : "No issues found";
+  $("#headSub").textContent = top ? (top.actions[0] || top.detail) : "";
+  const sc = adv.scores; const parts = [["Tracking", sc.tracking], ["Noise", sc.noise], ["Propwash", sc.propwash], ["Motors", sc.motors]];
+  const tone = v => v == null ? "var(--mute)" : v >= 75 ? "var(--good)" : v >= 50 ? "var(--warn)" : "var(--bad)";
+  const C = 2 * Math.PI * 62;
+  $("#scores").innerHTML = `<div class="dial"><svg viewBox="0 0 150 150" aria-hidden="true">
+    <g class="spin"><circle cx="75" cy="75" r="72" fill="none" stroke="rgba(57,255,136,.35)" stroke-width="1" stroke-dasharray="2 6"/></g>
+    <circle cx="75" cy="75" r="62" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>
+    <circle id="dialArc" cx="75" cy="75" r="62" fill="none" stroke="${tone(sc.overall)}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 75 75)" style="filter:drop-shadow(0 0 8px ${tone(sc.overall)})"/>
+    </svg><div class="n" id="dialN">0</div><div class="l">Tune score</div></div>` + parts.map(([l, v], i) => `<div class="score" style="color:${tone(v)}"><div class="n" data-v="${v == null ? "" : v}">–</div><div class="l">${l}</div><div class="bar" data-w="${v == null ? 0 : v}"></div></div>`).join("");
+  countUp($("#dialN"), sc.overall, 1400);
+  animate("dial", 1400, p => { const a = $("#dialArc"); if (a) a.setAttribute("stroke-dashoffset", C * (1 - p * Math.max(0, sc.overall) / 100)); });
+  document.querySelectorAll(".score .n[data-v]").forEach((el, i) => setTimeout(() => countUp(el, el.dataset.v === "" ? null : +el.dataset.v, 1000), 150 + i * 120));
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".score .bar").forEach(b => b.style.width = b.dataset.w + "%")));
+  // findings
+  $("#findings").innerHTML = `<h3>Findings</h3>` + adv.findings.map((f, i) => `<div class="find in ${f.severity}" style="animation-delay:${0.35 + i * 0.09}s"><div class="area">${esc(f.area)}${f.lowConfidence ? '<span class="lowc">low confidence</span>' : ""}</div><h4>${esc(f.title)}</h4><p>${esc(f.detail)}</p>${f.actions.length ? "<ul>" + f.actions.map(a => `<li>${esc(a)}</li>`).join("") + "</ul>" : ""}</div>`).join("");
+  // CLI
+  const lines = [];
+  lines.push(`<span class="c"># PitBox Tune Lab · ${esc(fl.craft || "unnamed craft")} · ${esc(fl.fw.name)} ${esc(fl.fw.str)}</span>`);
+  if (adv.cli.length) { lines.push(`<span class="c"># Tune changes</span>`); adv.cli.forEach(l => lines.push(esc(l))); }
+  if (adv.logCli.length) { lines.push(`<span class="c"># Better logging for next time</span>`); adv.logCli.forEach(l => lines.push(esc(l))); }
+  if (!adv.cli.length && !adv.logCli.length) lines.push(`<span class="c"># Nothing to change from this flight</span>`);
+  else lines.push("save");
+  typeCli(lines.join("\n"));
+  $("#cliNote").textContent = adv.cli.length ? (adv.pidMode === "sliders" ? "Simplified tuning is on, so changes go through the sliders. Paste into the CLI tab, then fly one pack before changing anything else." : "Paste into the CLI tab of Betaflight Configurator, then fly one pack before changing anything else.") : "Your tune doesn't need changes from this flight.";
+  // pid table
+  const t = adv.pidTable; const showF = t.some(r => r.cur.F != null);
+  const cell = (c, n) => { if (c == null) return "<td class=n>–</td>"; const d = n - c; return `<td class=n>${c}${d ? ` <span class="${d > 0 ? "up" : "down"}">→ ${n}</span>` : ""}</td>`; };
+  $("#pidTableWrap").innerHTML = `<table><thead><tr><th>Axis</th><th class=n>P</th><th class=n>I</th><th class=n>D</th>${showF ? "<th class=n>FF</th>" : ""}</tr></thead><tbody>${t.map(r => `<tr><td>${AXN[AN ? ["roll", "pitch", "yaw"].indexOf(r.axis) : 0]}</td>${cell(r.cur.P, r.next.P)}${cell(r.cur.I, r.next.I)}${cell(r.cur.D, r.next.D)}${showF ? cell(r.cur.F, r.next.F) : ""}</tr>`).join("")}</tbody></table><p class="note">Current values from the log${adv.pidMode === "sliders" ? ", with the effect of the slider changes" : ""}.</p>`;
+  // data quality
+  $("#dq").innerHTML = adv.dataQuality.length ? `<h3>About this log</h3>` + adv.dataQuality.map(d => `<div class="dq">${esc(d.text)}${d.cli && d.cli.length ? ` <code>${esc(d.cli.join("; "))}</code>` : ""}</div>`).join("") : "";
+  // legends
+  $("#ovStepLeg").innerHTML = [0, 1, 2].filter(a => an.step[a]).map(a => `<span><i style="background:var(${AXK[a]})"></i>${AXN[a]}${adv.confidence[a] === "low" ? " (few stick moves)" : ""}</span>`).join("") + `<span><i style="background:var(--zone);height:10px"></i>±5% of target</span>`;
+  // step tab axes
+  $("#stepAxes").innerHTML = [0, 1, 2].map(a => `<div><h3 style="color:var(${AXK[a]})">${AXN[a]}</h3><p class="sub">${an.step[a] ? `${an.step[a].n} stick moves averaged · shaded = 95% confidence` : "Not enough stick input on this axis"}</p><div class="fig s" id="stp${a}"><canvas></canvas><div class="tip"></div></div></div>`).join("");
+  const rows = [["Overshoot", m => f0(m.overshoot) + "%"], ["Bounce-back", m => f0(m.bounce) + "%"], ["Time to 50%", m => f1(m.delay50) + " ms"], ["Time to 90%", m => f1(m.rise90) + " ms"], ["Peak at", m => f0(m.peakMs) + " ms"], ["Settles at", m => m.steady.toFixed(2)], ["Settle time (±10%)", m => f0(m.settleMs) + " ms"], ["Late wobble", m => f1(m.wobble) + "%"]];
+  $("#stepTable").innerHTML = `<thead><tr><th>Metric</th>${AXN.map(n => `<th class=n>${n}</th>`).join("")}${S.pinned ? AXN.map(n => `<th class=n>Pinned ${n.toLowerCase()}</th>`).join("") : ""}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${[0, 1, 2].map(a => `<td class=n>${an.step[a] ? f(an.step[a].metrics) : "–"}</td>`).join("")}${S.pinned ? [0, 1, 2].map(a => `<td class=n>${S.pinned.step[a] ? f(S.pinned.step[a].metrics) : "–"}</td>`).join("") : ""}</tr>`).join("")}</tbody>`;
+  $("#unpinBtn").disabled = !S.pinned; $("#pinNote").textContent = S.pinned ? `Dashed lines: pinned flight "${S.pinned.label}".` : "Pin a flight, change your tune, then load the next log to compare the curves.";
+  renderNoiseTable(); renderMotors(); renderSetup();
+  $("#selNote").textContent = an.range[0] === fl.range[0] && an.range[1] === fl.range[1] ? "Drag across the trace to pick a section. Scroll to zoom." : `Analysing ${f1(fl.t[an.range[0]])}–${f1(fl.t[an.range[1] - 1])} s only.`;
+  const rep = $("#report"); rep.classList.remove("boot"); void rep.offsetWidth; rep.classList.add("boot");
+  const h = $("#headline"); h.classList.remove("glitch"); void h.offsetWidth; h.classList.add("glitch");
+  drawVisible(true);
+}
+
+function drawVisible(anim) {
+  if (!S.an) return;
+  const on = document.querySelector(".pane.on").id;
+  const run = (key, dur, fn) => anim ? animate(key, dur, fn) : fn(1);
+  if (on === "p-ov") run("ovStep", 1500, p => drawStep($("#ovStep"), [0, 1, 2], { p }));
+  if (on === "p-st") [0, 1, 2].forEach(a => run("stp" + a, 1200 + a * 200, p => drawStep($("#stp" + a), [a], { band: true, pinned: true, p })));
+  if (on === "p-nz") run("nz", 900, p => drawNoise(p));
+  if (on === "p-fl") run("fl", 900, p => drawTrace(p));
+  if (on === "p-mo") requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".bars .fl").forEach(b => b.style.width = b.dataset.w)));
+}
+let rT; const ro = new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(() => drawVisible(false), 60); }); ro.observe(document.body);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawVisible);
+new MutationObserver(drawVisible).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+// ---------- Pinning ----------
+$("#pinBtn").onclick = () => { const { an, fl } = S; S.pinned = { label: `${fl.craft || S.name} (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`, step: an.step.map(s => s ? { t: s.t, y: Array.from(s.y), metrics: s.metrics } : null) }; try { localStorage.setItem("tunelab.pinned", JSON.stringify(S.pinned)); } catch (e) {} renderAll(); };
+$("#unpinBtn").onclick = () => { S.pinned = null; try { localStorage.removeItem("tunelab.pinned"); } catch (e) {} renderAll(); };
+
+// ---------- Copy ----------
+$("#copyCli").onclick = async () => { const d = document.createElement("div"); d.innerHTML = $("#cli").dataset.full || $("#cli").innerHTML; const txt = d.textContent; try { await navigator.clipboard.writeText(txt); $("#copyCli").textContent = "Copied"; } catch (e) { const r = document.createRange(); r.selectNodeContents($("#cli")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("#copyCli").textContent = "Selected — press Ctrl+C"; } setTimeout(() => $("#copyCli").textContent = "Copy", 2000); };
+
+// ---------- Noise tab ----------
+function drawNoise(P = 1) {
+  const { an, fl } = S, a = S.nzAxis;
+  const h1 = an.heat.gyro[a], h2 = an.heat.gyroFilt[a], h3 = an.heat.dterm[a];
+  $("#hmT1").textContent = fl.gyroUnfilt ? "Unfiltered gyro" : "Gyro (unfiltered not logged)";
+  const rg = heatRange([h1, h2]);
+  const pk = an.peaks[a];
+  const overlay = (g, box, maxF) => {
+    const dn = fl.cfg.dynNotch; if (dn.min == null || dn.max == null) return;
+    g.strokeStyle = "rgba(255,255,255,.75)"; g.setLineDash([3, 4]); g.lineWidth = 1;
+    for (const f of [dn.min, dn.max]) if (f < maxF) { const y = box.y + box.h - f / maxF * box.h; g.beginPath(); g.moveTo(box.x, y); g.lineTo(box.x + box.w, y); g.stroke(); }
+    g.setLineDash([]); g.fillStyle = "rgba(255,255,255,.85)"; g.font = "12px Inter, sans-serif"; if (dn.max < maxF) g.fillText("dynamic notch range", box.x + 6, box.y + box.h - dn.max / maxF * box.h - 5);
+  };
+  drawHeat($("#hm1"), h1, rg, fl.gyroUnfilt ? overlay : null, P); drawHeat($("#hm2"), h2, rg, null, P); drawHeat($("#hm3"), h3, h3 ? heatRange([h3]) : [0, 1], null, P);
+  // spectrum
+  const fig = $("#spec"); const { g, W, H } = setupCanvas(fig); const sp = an.spec;
+  const box = { x: 48, y: 10, w: W - 62, h: H - 50 }; const maxF = Math.min(fl.fs / 2, 1000);
+  const ser = []; if (sp.unfilt) ser.push([sp.unfilt[a], col("--pitch"), "Unfiltered gyro"]); ser.push([sp.gyro[a], col(AXK[0]), "Filtered gyro"]); if (sp.dterm[a]) ser.push([sp.dterm[a], col("--yaw"), "D-term"]);
+  let lo = Infinity, hi = -Infinity; for (const [s] of ser) for (let k = 1; k < s.freq.length; k++) if (s.freq[k] <= maxF) { lo = Math.min(lo, s.db[k]); hi = Math.max(hi, s.db[k]); }
+  lo = Math.max(lo, hi - 70);
+  const { X, Y } = axes(g, box, [0, maxF], [Math.floor(lo / 10) * 10, Math.ceil(hi / 10) * 10], { xl: "Hz", yl: "dB" });
+  for (const [s, c] of ser) { const e = s.freq.findIndex(f => f > maxF * P); g.shadowColor = c; g.shadowBlur = 8; plotLine(g, X, Y, s.freq, s.db.map(v => Math.max(v, lo)), c, 1.8, null, 1, Math.max(2, e < 0 ? s.freq.length : e)); g.shadowBlur = 0; }
+  $("#specLeg").innerHTML = ser.map(([, c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("");
+  hover(fig, mx => { const f = (mx - box.x) / box.w * maxF; if (f < 0 || f > maxF) return null; return `${f0(f)} Hz · ` + ser.map(([s, , l]) => { const k = Math.round(f / (s.freq[1] || 1)); return `${l} ${f1(s.db[Math.min(k, s.db.length - 1)])} dB`; }).join(" · "); });
+  const type = { motor: "moves with throttle — motor noise", fixed: "stays at one frequency — frame resonance", mixed: "mixed sources", unknown: "not enough data" }[pk.type];
+  $("#peakText").innerHTML = `<p class="note">Strongest noise on ${AXN[a].toLowerCase()} averages <b>${f0(pk.meanF)} Hz</b> and ${type}.${fl.cfg.dynNotch.min != null ? ` Dynamic notch covers ${fl.cfg.dynNotch.min}–${fl.cfg.dynNotch.max} Hz (dashed lines).` : ""}</p>` + (fl.fs < 900 ? `<p class="note">Logged at ${f0(fl.fs)} Hz, so nothing above ${f0(fl.fs / 2)} Hz is visible.</p>` : "");
+  $("#nzNote").textContent = fl.gyroUnfilt ? `Unfiltered source: ${fl.unfiltSource}` : "Unfiltered gyro wasn't logged, so the left map shows filtered gyro.";
+}
+function renderNoiseTable() {
+  const { an } = S; const n = an.noise;
+  const r = (l, arr, unit, d = 1) => `<tr><td>${l}</td>${[0, 1, 2].map(a => `<td class=n>${arr && arr[a] != null ? (+arr[a]).toFixed(d) + unit : "–"}</td>`).join("")}</tr>`;
+  $("#noiseTable").innerHTML = `<thead><tr><th>Above 80 Hz, RMS</th>${AXN.map(x => `<th class=n>${x}</th>`).join("")}</tr></thead><tbody>${r("Unfiltered gyro", n.unfiltHF, "°/s")}${r("Filtered gyro", n.gyroHF, "°/s")}${r("D-term", n.dtermHF, "")}${r("Filter delay", an.filterDelay, " ms", 2)}${r("Main peak", an.peaks.map(p => p.meanF), " Hz", 0)}</tbody>`;
+}
+
+// ---------- Flight trace ----------
+function drawTrace(P = 1) {
+  const { fl } = S; const a = S.flAxis; if (!fl) return;
+  $("#trGyroKey").style.background = `var(${AXK[a]})`;
+  const T = fl.t; const n = fl.n; if (!S.view) S.view = [T[0], T[n - 1]];
+  const [v0, v1] = S.view;
+  const idx = t => { let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; } return lo; };
+  const s = idx(v0), e = Math.min(n, idx(v1) + 1);
+  // chart 1: setpoint vs gyro (min/max decimation)
+  const fig = $("#trace"); const { g, W, H } = setupCanvas(fig);
+  const box = { x: 52, y: 10, w: W - 64, h: H - 44 };
+  let lo = Infinity, hi = -Infinity; for (let i = s; i < e; i++) { const v1_ = fl.gyro[a][i], v2 = fl.setpoint[a][i]; if (v1_ < lo) lo = v1_; if (v1_ > hi) hi = v1_; if (v2 < lo) lo = v2; if (v2 > hi) hi = v2; }
+  const pad = (hi - lo) * 0.06 || 10; lo -= pad; hi += pad;
+  const { X, Y } = axes(g, box, [v0, v1], [lo, hi], { xf: v => v + "s", yl: "°/s" });
+  const ar = S.an.range; g.fillStyle = col("--zone"); const ax0 = Math.max(box.x, X(T[ar[0]])), ax1 = Math.min(box.x + box.w, X(T[ar[1] - 1]));
+  if (!(ar[0] === fl.range[0] && ar[1] === fl.range[1]) && ax1 > ax0) { g.globalAlpha = .9; g.fillRect(ax0, box.y, ax1 - ax0, box.h); g.globalAlpha = 1; }
+  const eP = Math.max(s + 2, Math.floor(s + (e - s) * P)); const boxP = { ...box, w: box.w * (eP - s) / Math.max(1, e - s) };
+  g.shadowColor = col(AXK[a]); g.shadowBlur = 6; decim(g, X, Y, T, fl.gyro[a], s, eP, boxP, col(AXK[a]), 1.3); g.shadowBlur = 0;
+  decim(g, X, Y, T, fl.setpoint[a], s, eP, boxP, "rgba(255,255,255,.85)", 1.2);
+  if (S.sel) { g.fillStyle = "#39ff88"; g.globalAlpha = .15; g.fillRect(X(S.sel[0]), box.y, X(S.sel[1]) - X(S.sel[0]), box.h); g.globalAlpha = 1; }
+  // chart 2: throttle & motors
+  const fig2 = $("#trace2"); const c2 = setupCanvas(fig2); const box2 = { x: 52, y: 8, w: c2.W - 64, h: c2.H - 36 };
+  const ax2 = axes(c2.g, box2, [v0, v1], [0, 100], { xf: v => v + "s", yl: "%" });
+  const mc = ["#ff2e97", "#38e1ff", "#ffc23d", "#b07cff", "#39ff88", "#ff8a3d", "#7cf0ff", "#ff7cc5"];
+  const box2P = { ...box2, w: box2.w * (eP - s) / Math.max(1, e - s) };
+  fl.motorPct.forEach((m, i) => decim(c2.g, ax2.X, ax2.Y, T, m, s, eP, box2P, mc[i], 1));
+  c2.g.shadowColor = "#fff"; c2.g.shadowBlur = 6; decim(c2.g, ax2.X, ax2.Y, T, fl.throttle, s, eP, box2P, "#ffffff", 1.6); c2.g.shadowBlur = 0;
+  $("#motLeg").innerHTML = `<span><i style="background:#fff"></i>Throttle</span>` + fl.motorPct.map((_, i) => `<span><i style="background:${mc[i]}"></i>Motor ${i + 1}</span>`).join("");
+  // interactions
+  const c = fig.querySelector("canvas"); let drag = null;
+  const tAt = x => v0 + (x - box.x) / box.w * (v1 - v0);
+  c.onmousedown = ev => { const r = c.getBoundingClientRect(); drag = tAt(ev.clientX - r.left); S.sel = null; };
+  window.onmouseup = () => { if (drag != null) { drag = null; $("#anaSel").disabled = !S.sel || (S.sel[1] - S.sel[0]) < 3; if (S.sel) $("#selNote").textContent = `Selected ${f1(S.sel[0])}–${f1(S.sel[1])} s (${f1(S.sel[1] - S.sel[0])} s)${S.sel[1] - S.sel[0] < 3 ? " — pick at least 3 s" : ""}.`; } };
+  hover(fig, (mx) => {
+    const t = tAt(mx); if (drag != null) { S.sel = [Math.max(T[0], Math.min(drag, t)), Math.min(T[n - 1], Math.max(drag, t))]; requestAnimationFrame(() => drawTrace(1)); }
+    if (mx < box.x || mx > box.x + box.w) return null; const i = idx(t); return `${f1(T[i])} s · setpoint ${f0(fl.setpoint[a][i])} · gyro ${f0(fl.gyro[a][i])} °/s · throttle ${f0(fl.throttle[i])}%`;
+  });
+  c.onwheel = ev => { ev.preventDefault(); const r = c.getBoundingClientRect(); const t = tAt(ev.clientX - r.left); const k = ev.deltaY > 0 ? 1.25 : 0.8; let a0 = t - (t - v0) * k, a1 = t + (v1 - t) * k; a0 = Math.max(T[0], a0); a1 = Math.min(T[n - 1], a1); if (a1 - a0 > 0.2) { S.view = [a0, a1]; drawTrace(1); } };
+}
+function decim(g, X, Y, T, y, s, e, box, color, w) {
+  const px = Math.max(1, Math.floor(box.w)); const per = (e - s) / px;
+  g.strokeStyle = color; g.lineWidth = w; g.beginPath();
+  if (per <= 2) { for (let i = s; i < e; i++) { const x = X(T[i]), yy = Y(y[i]); i === s ? g.moveTo(x, yy) : g.lineTo(x, yy); } }
+  else { for (let p = 0; p < px; p++) { const a = Math.floor(s + p * per), b = Math.min(e, Math.floor(s + (p + 1) * per)); let mn = Infinity, mx = -Infinity; for (let i = a; i < b; i++) { if (y[i] < mn) mn = y[i]; if (y[i] > mx) mx = y[i]; } if (mn === Infinity) continue; const x = box.x + p; if (p === 0) g.moveTo(x, Y(mn)); g.lineTo(x, Y(mn)); g.lineTo(x, Y(mx)); } }
+  g.stroke();
+}
+$("#anaSel").onclick = async () => { const { fl } = S; const T = fl.t; const idx = t => { let i = 0; while (i < fl.n - 1 && T[i] < t) i++; return i; }; const r = [idx(S.sel[0]), idx(S.sel[1])]; S.sel = null; $("#anaSel").disabled = true; await runAnalysis(r); };
+$("#anaAll").onclick = async () => { S.sel = null; S.view = null; await runAnalysis(S.fl.range); };
+
+// ---------- Motors ----------
+function renderMotors() {
+  const m = S.an.motors; const mx = Math.max(1, ...m.avg); const avg = m.mean;
+  $("#motBars").innerHTML = m.avg.map((v, i) => `<div class="b"><span>Motor ${i + 1}</span><div class="tr"><div class="fl" data-w="${(v / mx * 100).toFixed(1)}%" style="background:${Math.abs(v - avg) > 5 ? "var(--warn)" : "var(--roll)"};color:${Math.abs(v - avg) > 5 ? "var(--warn)" : "var(--roll)"}"></div></div><span class="v">${f1(v)}%</span></div>`).join("");
+  const nx = Math.max(0.5, ...m.noise);
+  $("#motNoise").innerHTML = m.noise.map((v, i) => `<div class="b"><span>Motor ${i + 1}</span><div class="tr"><div class="fl" data-w="${(v / nx * 100).toFixed(1)}%" style="background:var(--pitch);color:var(--pitch)"></div></div><span class="v">${v.toFixed(2)}</span></div>`).join("");
+  const thr = S.an.throttle;
+  $("#motTable").innerHTML = `<tbody><tr><td>Motors</td><td class=n>${m.count}</td></tr><tr><td>Time with a motor at 100%</td><td class=n>${f1(m.satPct)}%</td></tr><tr><td>Busiest vs quietest motor</td><td class=n>${f1(m.imbalance)}%</td></tr><tr><td>Average throttle</td><td class=n>${f0(thr.mean)}%</td></tr><tr><td>Estimated hover throttle</td><td class=n>${f0(thr.hoverEst)}%</td></tr><tr><td>Throttle chops checked for propwash</td><td class=n>${S.an.prop.events}</td></tr><tr><td>Propwash wobble</td><td class=n>${S.an.prop.rmsDps != null ? f1(S.an.prop.rmsDps) + " °/s" : "–"}</td></tr>${S.an.vbat ? `<tr><td>Battery (start → lowest)</td><td class=n>${f1(S.an.vbat.start)} → ${f1(S.an.vbat.min)} V</td></tr>` : ""}<tr><td>RPM telemetry in log</td><td class=n>${S.fl.erpmAvailable ? "Yes" : "No"}</td></tr></tbody>`;
+}
+
+// ---------- Setup ----------
+function renderSetup() {
+  const { fl } = S; const c = fl.cfg; const raw = fl.header.raw;
+  const v = x => x == null || (typeof x === "number" && isNaN(x)) ? "–" : esc(x);
+  $("#cfgPid").innerHTML = `<thead><tr><th>Axis</th><th class=n>P</th><th class=n>I</th><th class=n>D</th><th class=n>${c.dScheme === "dmax" ? "D max" : c.dScheme === "dmin" ? "D min" : ""}</th><th class=n>FF</th></tr></thead><tbody>${c.pids.map((p, i) => `<tr><td>${AXN[i]}</td><td class=n>${v(p.P)}</td><td class=n>${v(p.I)}</td><td class=n>${v(p.D)}</td><td class=n>${v(c.dScheme === "dmax" ? p.Dmax : p.Dmin)}</td><td class=n>${v(p.F)}</td></tr>`).join("")}</tbody>`;
+  const sl = c.sliders, dn = c.dynNotch;
+  const fr = [["Simplified PID tuning", c.simplified ? ["Off", "On (roll/pitch)", "On (roll/pitch/yaw)"][c.simplified] : "Off"], ["Master / PI / D / FF sliders", sl.master != null ? `${sl.master} / ${sl.pi} / ${sl.d} / ${sl.ff}` : "–"], ["Gyro filter slider", sl.gyroFilter ? sl.gyroMult : "Off"], ["D-term filter slider", sl.dtermFilter ? sl.dtermMult : "Off"], ["Gyro LPF1", c.gyroLpf ? c.gyroLpf + " Hz" : "–"], ["D-term LPF1", c.dtermLpf ? c.dtermLpf + " Hz" : "–"], ["Dynamic notch", dn.min != null ? `${dn.count ?? 1}× ${dn.min}–${dn.max} Hz, Q ${dn.q}` : "–"], ["Bidirectional DShot", c.dshotBidir == null ? "–" : c.dshotBidir ? "On" : "Off"], ["RPM filter harmonics", v(c.rpmHarmonics)], ["Dynamic idle", c.dynIdle ? c.dynIdle + "00 rpm" : "Off"], ["TPA", c.tpaRate != null ? `${c.tpaRate}% from ${c.tpaBreakpoint}` : "–"]];
+  $("#cfgFilt").innerHTML = `<tbody>${fr.map(([a, b]) => `<tr><td>${a}</td><td class=n>${esc(b)}</td></tr>`).join("")}</tbody>`;
+  const lr = [["Craft", fl.craft || "–"], ["Board", fl.board || "–"], ["Firmware", fl.fwString], ["Log started", fl.logStart || "–"], ["PID loop", fl.pidHz ? f0(fl.pidHz) + " Hz" : "–"], ["Logging rate", f0(fl.fs) + " Hz"], ["Rows decoded", fl.n.toLocaleString()], ["Corrupt frames skipped", fl.stats.corrupt], ["Setpoint source", fl.spSource], ["Unfiltered gyro", fl.unfiltSource || "Not logged"], ["Debug mode", raw.debug_mode ?? "–"]];
+  $("#cfgLog").innerHTML = `<tbody>${lr.map(([a, b]) => `<tr><td>${a}</td><td class=n>${esc(b)}</td></tr>`).join("")}</tbody>`;
+  $("#cfgAll").innerHTML = `<tbody>${Object.entries(raw).filter(([k]) => !k.startsWith("Field ")).map(([k, x]) => `<tr><td>${esc(k)}</td><td>${esc(x)}</td></tr>`).join("")}</tbody>`;
+}
+}
+</script>
+</body>
+</html>

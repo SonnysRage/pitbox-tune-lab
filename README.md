@@ -1,1 +1,111 @@
-# pitbox-tune-lab
+<div align="center">
+
+# PitBox Tune Lab
+
+**A free Betaflight blackbox analyzer that tells you what to change.**
+
+Drop in a `.bbl` / `.bfl` log and get a tune score, the problems in plain English, a ready-to-paste CLI patch and a 3D hologram replay of your flight. It all runs in your browser — no install, no MATLAB Runtime, and your logs never leave your computer.
+
+### [▶ Open PitBox Tune Lab](https://sonnysrage.github.io/pitbox-tune-lab/)
+
+![PitBox Tune Lab analysing a Betaflight blackbox log](docs/images/hero.jpg)
+
+</div>
+
+---
+
+## Why another blackbox tool?
+
+Tools like PIDtoolbox and the Betaflight Blackbox Explorer show you the data. Then you still have to work out what the graphs mean and which number to change. Tune Lab does that last step for you:
+
+| | Typical blackbox viewer | PitBox Tune Lab |
+|---|---|---|
+| Step response, spectrum, noise heatmaps | ✅ | ✅ |
+| Says what's wrong in plain English | – | ✅ |
+| Writes the Betaflight CLI changes for you | – | ✅ (sliders or raw PIDs, right names for your firmware) |
+| Flags low-confidence results instead of guessing | – | ✅ |
+| 3D replay of the flight | – | ✅ |
+| Install needed | Desktop app / MATLAB Runtime | None — open a web page |
+
+## What to change, not just graphs
+
+![Findings, step response and CLI patch](docs/images/advice.jpg)
+
+Every finding shows the evidence behind it (overshoot %, bounce-back, noise levels, how many stick moves were averaged), what to do about it, and a CLI patch you copy straight into Betaflight's CLI tab.
+
+The advisor is careful about conflicts. If your D-term is already noisy it will suggest lowering P instead of piling on more D. If you didn't move the sticks enough on an axis, it marks the result **low confidence** and leaves it out of the patch.
+
+**It checks for:**
+
+- **PID balance** — under-damped bounce-back, overshoot driven by feedforward, sluggish response, I-term not reaching target, roll vs pitch damping
+- **Noise & filters** — motor noise that tracks throttle (and whether the RPM filter is on), frame resonance and whether your dynamic notch covers it, noisy D-term (hot motors), and clean builds that can run lighter filtering for less delay
+- **Propwash** — oscillation after throttle chops, with dynamic idle / D-max suggestions
+- **Motors** — saturation, one motor working harder than the others (CG, damaged prop, tired motor)
+- **TPA** — oscillation that grows at high throttle
+- **Your logging setup** — log rate too low, unfiltered gyro missing, not enough stick input, corrupt frames
+
+## 3D flight replay
+
+<img src="docs/images/replay.gif" alt="Holographic 3D replay of a flight" width="560">
+
+A holographic model of your quad replays the flight. Its attitude is rebuilt from the gyro, the props spin at each motor's real output, and the thrust beams change colour with load. Around it are an artificial horizon, motor gauges laid out in the quad's X shape, rotation-rate bars against your stick input, and a live oscilloscope. **Jump to worst moment** takes you straight to where the quad tracked worst, played at quarter speed.
+
+## Deep-dive views
+
+| Step response | Noise & filters |
+|---|---|
+| ![Step response per axis with confidence band](docs/images/step.jpg) | ![Throttle vs frequency heatmaps and spectrum](docs/images/noise.jpg) |
+| Averaged response per axis with a 95% confidence band, plus overshoot, bounce-back, rise time and settling. Pin a flight to compare before/after a tune change. | Throttle-vs-frequency heatmaps for unfiltered gyro, filtered gyro and D-term, your dynamic notch range overlaid, the spectrum, and measured filter delay. |
+
+**Flight trace:** a zoomable gyro-vs-setpoint trace with throttle and motors. Drag across any section and analyse just that part of the flight.
+
+![Flight trace](docs/images/trace.jpg)
+
+## How to use it
+
+1. **Set up logging (once).** In Betaflight, set the blackbox rate to **2 kHz** and log the **unfiltered gyro**.
+   - Betaflight 2025.12+: tick *Gyro (unfiltered)* on the Blackbox tab.
+   - Betaflight 4.3–4.5: `set debug_mode = GYRO_SCALED`.
+2. **Fly a 60–90 s pack** with snap rolls, flips, punch-outs and a few throttle chops.
+3. **Download the log** from the Blackbox tab (*Save flash to file* or *Mass Storage mode*).
+4. **[Open Tune Lab](https://sonnysrage.github.io/pitbox-tune-lab/)** and drop the `.bbl` file in. Multi-flight files get a flight picker.
+5. **Read the headline, check the findings, paste the CLI patch.** Fly one pack, then compare.
+
+No log handy? Click **Try a sample flight** on the start screen.
+
+<img src="docs/images/phone.jpg" alt="Tune Lab on a phone" width="260" align="right">
+
+## Supported firmware
+
+- **Betaflight 4.2 → 2025.12+** — full support, including simplified-tuning sliders and the 2025.12 D / D-max naming
+- **Betaflight 3.x** — decoded and analysed; setpoint is rebuilt from your rates
+- **EmuFlight / Rotorflight / INAV** — logs decode, but the tuning advice is written for Betaflight
+- Works on Windows, macOS, Linux, Android and iOS in any modern browser. The 3D replay needs WebGL.
+
+## Privacy
+
+Logs are decoded and analysed entirely inside your browser tab. Nothing is uploaded, there are no accounts, and there are no trackers.
+
+## Good to know
+
+The tuning advice comes from established tuning practice and has been calibrated against a set of public logs. Treat it as an experienced second opinion, not gospel: **change one thing per pack** and check your motor temperatures after each change. The 3D attitude is rebuilt from the gyro with gentle self-levelling, so flips and rolls replay faithfully but slow drift is approximate.
+
+## Under the hood
+
+A single static page with no build server needed:
+
+- `src/decoder.js` — an independent JavaScript implementation of the Betaflight/Cleanflight blackbox format (all field encodings and predictors, multi-log files, corrupt-frame recovery)
+- `src/analysis.js` — Welch spectra, throttle heatmaps, Wiener-deconvolution step response, filter-delay cross-correlation, propwash and motor metrics
+- `src/advisor.js` — the rules engine and CLI generator
+- `src/holo.js` — the Three.js hologram and attitude reconstruction
+- `index.html` — everything above inlined into one file and hosted on GitHub Pages
+
+## Contributing
+
+Bug reports and logs that produce odd advice are really welcome. Please [open an issue](../../issues) and attach the `.bbl` if you can.
+
+## Credits & licence
+
+MIT © SonnysRage. Uses [three.js](https://threejs.org) (MIT) and the Orbitron, Chakra Petch and JetBrains Mono fonts (SIL OFL). The bundled sample flight is test data from [ilya-epifanov/fc-blackbox](https://github.com/ilya-epifanov/fc-blackbox) (MIT/Apache-2.0).
+
+Not affiliated with Betaflight or PIDtoolbox.
