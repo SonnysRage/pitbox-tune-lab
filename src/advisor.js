@@ -6,6 +6,13 @@ const ADV = (() => {
   const AX = ["roll", "pitch", "yaw"];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const r5 = v => Math.round(v / 5) * 5;
+  // Round a scaled gain toward the current value so rounding can never push a change past its cap
+  // (increases round down, decreases round up). step = 1 for raw PIDs, 5 for simplified sliders.
+  const scaleSafe = (cur, m, step = 1) => {
+    if (cur == null) return cur;
+    const v = cur * m / step;
+    return (m > 1 ? Math.floor(v + 1e-9) : m < 1 ? Math.ceil(v - 1e-9) : Math.round(v)) * step;
+  };
   const f1 = v => (v == null || !isFinite(v)) ? "–" : (+v).toFixed(1);
   const f0 = v => (v == null || !isFinite(v)) ? "–" : Math.round(v).toString();
 
@@ -62,7 +69,17 @@ const ADV = (() => {
         continue;
       }
 
-      if (m.bounce > 8 || (m.overshoot > osLimit * 1.6 && m.bounce > 4)) {
+      // Clearly under-damped: a real bounce-back. Clean overshoot with almost no bounce is feedforward.
+      // In between is a grey zone where packs from the same quad land either side of the line, so we give
+      // one gentle step that agrees with both diagnoses instead of flip-flopping between D and FF.
+      const underDamped = m.bounce > 8 || (m.overshoot > osLimit * 1.6 && m.bounce > 7);
+      const borderline = !underDamped && m.overshoot > osLimit * 1.3 && m.bounce > 3;
+      if (borderline) {
+        const sev = m.overshoot > osLimit * 3 ? "medium" : "low";
+        const dNext = dNoisy(a) ? `lower ${name} P by about 8% (${noiseKnown ? "D-term is already noisy" : "this log can't show whether more D is safe"})` : `raise ${name} D by about 10%`;
+        if (ffOn) { mult[a].F *= 0.95; mult[a].why.F.push("borderline overshoot"); }
+        add({ severity: sev, area: "PID", axis: a, title: `${cap(name)} overshoots with a small bounce (borderline)`, detail: ev + " This sits between clean feedforward overshoot and an under-damped bounce, so packs can land either side of the line. Start with the gentlest fix.", actions: [ffOn ? `Lower ${name} feedforward by about 5% and fly a pack.` : `Fly one more hard pack to confirm before changing anything.`, `If the bounce-back is still there afterwards, ${dNext}.`] });
+      } else if (underDamped) {
         // under-damped
         const sev = m.bounce > 18 || m.overshoot > osLimit * 3 ? "high" : "medium";
         if (!dNoisy(a)) {
@@ -188,7 +205,11 @@ const ADV = (() => {
     if (!noiseKnown) dq.push({ level: "warn", text: "Safety: this log can't show high-frequency noise, so Tune Lab won't suggest adding D or reducing filtering from it. Log at 2 kHz with unfiltered gyro to unlock those suggestions." });
 
     // ---------- Build CLI ----------
-    const pidCli = buildPidCli(fl, mult, fw, conf);
+    // Highest increase allowed per axis/gain: +10% per pack, and never past +30% over the baseline tune
+    const capUp = [0, 1, 2].map(a => { const o = {}; for (const k of ["P", "I", "D", "F"]) {
+      const bv = base && base[a] && base[a][k], cur = cfg.pids[a][k];
+      o[k] = Math.max(1, Math.min(1.1, bv && cur ? bv * 1.3 / cur : Infinity)); } return o; });
+    const pidCli = buildPidCli(fl, mult, fw, conf, capUp);
 
     // ---------- Scores ----------
     const trackScore = stepScores.length ? stepScores.reduce((x, y) => x + y, 0) / stepScores.length : null;
@@ -218,7 +239,7 @@ const ADV = (() => {
 
   function cap(s) { return s[0].toUpperCase() + s.slice(1); }
 
-  function buildPidCli(fl, mult, fw, conf) {
+  function buildPidCli(fl, mult, fw, conf, capUp) {
     const cfg = fl.cfg; const lines = []; const table = [];
     const sl = cfg.sliders;
     const changed = (m) => Math.abs(m - 1) >= 0.04;
@@ -226,9 +247,9 @@ const ADV = (() => {
     for (const a of [0, 1, 2]) {
       const p = cfg.pids[a], m = mult[a];
       const row = { axis: AX[a], cur: { ...p }, next: {} };
-      row.next.P = Math.round(p.P * m.P); row.next.I = Math.round(p.I * m.I); row.next.D = Math.round(p.D * m.D);
-      row.next.F = p.F != null ? Math.round(p.F * m.F) : null;
-      row.next.Dmin = p.Dmin != null ? Math.round(p.Dmin * m.D) : null; row.next.Dmax = p.Dmax != null ? Math.round(p.Dmax * m.D) : null;
+      row.next.P = scaleSafe(p.P, m.P); row.next.I = scaleSafe(p.I, m.I); row.next.D = scaleSafe(p.D, m.D);
+      row.next.F = p.F != null ? scaleSafe(p.F, m.F) : null;
+      row.next.Dmin = p.Dmin != null ? scaleSafe(p.Dmin, m.D) : null; row.next.Dmax = p.Dmax != null ? scaleSafe(p.Dmax, m.D) : null;
       row.mult = m; table.push(row);
     }
     if (cfg.simplified > 0 && sl.master != null) {
@@ -237,42 +258,60 @@ const ADV = (() => {
       const okAx = [0, 1].filter(a => conf[a] !== "low" && conf[a] !== "none");
       if (!okAx.length) return { lines, table, mode: "sliders", needsApply: false };
       const avg = k => okAx.reduce((t, a) => t + mult[a][k], 0) / okAx.length;
-      const set = (name, cur, k) => { if (cur == null) return; const nv = clamp(r5(cur * k), 0, 200); if (nv !== cur) lines.push(`set ${name} = ${nv}`); };
-      const dAvg = avg("D"), pAvg = avg("P"), iAvg = avg("I"), fAvg = avg("F");
-      if (changed(dAvg)) set("simplified_d_gain", sl.d, dAvg);
-      if (changed(pAvg)) set("simplified_pi_gain", sl.pi, pAvg);
-      if (changed(iAvg)) set("simplified_i_gain", sl.i, iAvg);
-      if (changed(fAvg)) set("simplified_feedforward_gain", sl.ff, fAvg);
-      if (okAx.length === 2) {
-        const pd = mult[1].D / mult[0].D; if (changed(pd)) set("simplified_pitch_d_gain", sl.pitchD, pd);
-        const pp = mult[1].P / mult[0].P; if (changed(pp)) set("simplified_pitch_pi_gain", sl.pitchPI, pp);
+      // Proposed slider values (sliders move in steps of 5), rounded toward the current value
+      const SL = { d: "simplified_d_gain", pi: "simplified_pi_gain", i: "simplified_i_gain", ff: "simplified_feedforward_gain", pitchD: "simplified_pitch_d_gain", pitchPI: "simplified_pitch_pi_gain" };
+      const sv = {}; for (const k in SL) sv[k] = sl[k];
+      const prop = (k, m) => { if (sl[k] == null || !changed(m)) return; sv[k] = clamp(scaleSafe(sl[k], m, 5), 0, 200); };
+      prop("d", avg("D")); prop("pi", avg("P")); prop("i", avg("I")); prop("ff", avg("F"));
+      if (okAx.length === 2) { prop("pitchD", mult[1].D / mult[0].D); prop("pitchPI", mult[1].P / mult[0].P); }
+      // Effective change each slider set makes to each axis
+      const r = k => (sl[k] && sv[k] != null) ? sv[k] / sl[k] : 1;
+      const axesAffected = cfg.simplified === 2 ? [0, 1, 2] : [0, 1];
+      const eff = (a, k) => {
+        const pp = a === 1 ? r("pitchPI") : 1, pd = a === 1 ? r("pitchD") : 1;
+        return k === "D" ? r("d") * pd : k === "P" ? r("pi") * pp : k === "I" ? r("pi") * r("i") * pp : r("ff");
+      };
+      // Safety check: sliders combine (e.g. master D x pitch D), so make sure no axis is raised by more
+      // than +10% this pack or past +30% over the baseline tune. Axes with a zero gain can't change.
+      for (let guard = 0; guard < 40; guard++) {
+        let fixed = false;
+        for (const a of axesAffected) for (const k of ["P", "I", "D", "F"]) {
+          if (!cfg.pids[a][k]) continue;
+          const allowed = (capUp ? capUp[a][k] : 1.1) + 1e-9;
+          if (eff(a, k) <= allowed) continue;
+          // step the most specific slider that is raising this axis back by one notch
+          const order = k === "D" ? (a === 1 ? ["pitchD", "d"] : ["d"]) : k === "P" ? (a === 1 ? ["pitchPI", "pi"] : ["pi"]) : k === "I" ? (a === 1 ? ["i", "pitchPI", "pi"] : ["i", "pi"]) : ["ff"];
+          const key = order.find(x => r(x) > 1);
+          if (!key) continue;
+          sv[key] = Math.max(sl[key], sv[key] - 5); fixed = true;
+        }
+        if (!fixed) break;
       }
+      for (const k in SL) if (sv[k] != null && sv[k] !== sl[k]) lines.push(`set ${SL[k]} = ${sv[k]}`);
       // yaw is only in RPY mode; if changes requested on yaw with RP mode, use raw
       if (cfg.simplified === 1) { const m = mult[2]; const p = cfg.pids[2]; if (changed(m.P)) lines.push(`set p_yaw = ${Math.round(p.P * m.P)}`); if (changed(m.I)) lines.push(`set i_yaw = ${Math.round(p.I * m.I)}`); }
       // Recompute the table to show the actual effect of the slider moves
-      const ratio = (name, cur) => { const l = lines.find(x => x.startsWith(`set ${name} =`)); return l && cur ? +l.split("=")[1] / cur : 1; };
-      const rD = ratio("simplified_d_gain", sl.d), rPI = ratio("simplified_pi_gain", sl.pi), rI = ratio("simplified_i_gain", sl.i), rF = ratio("simplified_feedforward_gain", sl.ff), rPD = ratio("simplified_pitch_d_gain", sl.pitchD), rPP = ratio("simplified_pitch_pi_gain", sl.pitchPI);
-      const axesAffected = cfg.simplified === 2 ? [0, 1, 2] : [0, 1];
       for (const row of table) {
         const a = AX.indexOf(row.axis), p = row.cur;
         if (!axesAffected.includes(a)) continue;
-        const pd = a === 1 ? rPD : 1, pp = a === 1 ? rPP : 1;
-        row.next.P = Math.round(p.P * rPI * pp); row.next.I = Math.round(p.I * rPI * rI * pp); row.next.D = Math.round(p.D * rD * pd);
-        row.next.F = p.F != null ? Math.round(p.F * rF) : null;
-        if (p.Dmin != null) row.next.Dmin = Math.round(p.Dmin * rD * pd); if (p.Dmax != null) row.next.Dmax = Math.round(p.Dmax * rD * pd);
+        // Display estimate of what Betaflight will compute from the sliders (the cap is enforced on the ratios above)
+        const est = (v, k) => v == null ? v : Math.round(v * eff(a, k));
+        row.next.P = est(p.P, "P"); row.next.I = est(p.I, "I"); row.next.D = est(p.D, "D");
+        row.next.F = p.F != null ? est(p.F, "F") : null;
+        if (p.Dmin != null) row.next.Dmin = est(p.Dmin, "D"); if (p.Dmax != null) row.next.Dmax = est(p.Dmax, "D");
       }
       return { lines, table, mode: "sliders", needsApply: lines.some(l => l.includes("simplified_")) };
     }
     for (const a of [0, 1, 2]) {
       const p = cfg.pids[a], m = mult[a], n = AX[a];
-      if (changed(m.P)) lines.push(`set p_${n} = ${Math.round(p.P * m.P)}`);
-      if (changed(m.I)) lines.push(`set i_${n} = ${Math.round(p.I * m.I)}`);
+      if (changed(m.P)) lines.push(`set p_${n} = ${scaleSafe(p.P, m.P)}`);
+      if (changed(m.I)) lines.push(`set i_${n} = ${scaleSafe(p.I, m.I)}`);
       if (changed(m.D) && p.D > 0) {
-        lines.push(`set d_${n} = ${Math.round(p.D * m.D)}`);
-        if (fw.modern2025 && p.Dmax) lines.push(`set d_max_${n} = ${Math.round(p.Dmax * m.D)}`);
-        else if (!fw.modern2025 && p.Dmin) lines.push(`set d_min_${n} = ${Math.round(p.Dmin * m.D)}`);
+        lines.push(`set d_${n} = ${scaleSafe(p.D, m.D)}`);
+        if (fw.modern2025 && p.Dmax) lines.push(`set d_max_${n} = ${scaleSafe(p.Dmax, m.D)}`);
+        else if (!fw.modern2025 && p.Dmin) lines.push(`set d_min_${n} = ${scaleSafe(p.Dmin, m.D)}`);
       }
-      if (changed(m.F) && p.F) lines.push(`set f_${n} = ${Math.round(p.F * m.F)}`);
+      if (changed(m.F) && p.F) lines.push(`set f_${n} = ${scaleSafe(p.F, m.F)}`);
     }
     return { lines, table, mode: "raw", needsApply: false };
   }
