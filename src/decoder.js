@@ -1,6 +1,8 @@
 /* ============================================================
  * Blackbox (.bbl / .bfl) decoder — Betaflight / Cleanflight
- * Independent JS implementation of the blackbox log format.
+ * Based on the Betaflight blackbox log format and the decoder in
+ * Betaflight Blackbox Explorer (https://github.com/betaflight/blackbox-log-viewer,
+ * GPL-3.0). This file is distributed under GPL-3.0.
  * Output: per-log { header, fields, frames (columnar Float32Array), events }
  * ============================================================ */
 const BBL = (() => {

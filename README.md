@@ -86,15 +86,22 @@ No log handy? Click **Try a sample flight** on the start screen.
 
 Logs are decoded and analysed entirely inside your browser tab. Nothing is uploaded, there are no accounts, and there are no trackers.
 
-## Good to know
+## ⚠️ Safety and disclaimer
 
-The tuning advice comes from established tuning practice and has been calibrated against a set of public logs. Treat it as an experienced second opinion, not gospel: **change one thing per pack** and check your motor temperatures after each change. The 3D attitude is rebuilt from the gyro with gentle self-levelling, so flips and rolls replay faithfully but slow drift is approximate.
+The tuning advice comes from established tuning practice and has been calibrated against a set of public logs. **It is a guide, not a guarantee.** Wrong PID or filter settings can overheat motors and ESCs, cause flyaways or crashes, and damage property or hurt people.
+
+- Back up your settings first (`diff all` in the CLI) so you can always go back.
+- **Change one thing per pack** and feel your motors after every flight.
+- **Take the props off** for any bench testing with a battery connected.
+- Fly in a safe place, within the law where you live.
+
+PitBox Tune Lab is provided **"as is", without warranty of any kind** (see the licence). You are responsible for the changes you make to your aircraft. The 3D attitude is rebuilt from the gyro with gentle self-levelling, so flips and rolls replay faithfully but slow drift is approximate.
 
 ## Under the hood
 
 A single static page with no build server needed:
 
-- `src/decoder.js` — an independent JavaScript implementation of the Betaflight/Cleanflight blackbox format (all field encodings and predictors, multi-log files, corrupt-frame recovery)
+- `src/decoder.js` — a JavaScript blackbox decoder based on the Betaflight blackbox format and [Betaflight Blackbox Explorer](https://github.com/betaflight/blackbox-log-viewer)'s decoder (all field encodings and predictors, multi-log files, corrupt-frame recovery)
 - `src/analysis.js` — Welch spectra, throttle heatmaps, Wiener-deconvolution step response, filter-delay cross-correlation, propwash and motor metrics
 - `src/advisor.js` — the rules engine and CLI generator
 - `src/holo.js` — the Three.js hologram and attitude reconstruction
@@ -106,6 +113,12 @@ Bug reports and logs that produce odd advice are really welcome. Please [open an
 
 ## Credits & licence
 
-MIT © SonnysRage. Uses [three.js](https://threejs.org) (MIT) and the Orbitron, Chakra Petch and JetBrains Mono fonts (SIL OFL). The bundled sample flight is test data from [ilya-epifanov/fc-blackbox](https://github.com/ilya-epifanov/fc-blackbox) (MIT/Apache-2.0).
+PitBox Tune Lab © 2026 SonnysRage, released under the **[GNU GPL v3.0](LICENSE)**, the same licence as Betaflight and its tools. You're free to use, study, share and modify it. If you distribute a modified version, it must stay open source under GPL-3.0.
 
-Not affiliated with Betaflight or PIDtoolbox.
+- Blackbox decoding is based on [Betaflight Blackbox Explorer](https://github.com/betaflight/blackbox-log-viewer) (GPL-3.0).
+- Uses [three.js](https://threejs.org) (MIT) and the Orbitron, Chakra Petch and JetBrains Mono fonts (SIL OFL).
+- The bundled sample flight is test data from [ilya-epifanov/fc-blackbox](https://github.com/ilya-epifanov/fc-blackbox) (MIT).
+
+Full details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Betaflight and PIDtoolbox are named only to describe compatibility. This project is not affiliated with or endorsed by either.

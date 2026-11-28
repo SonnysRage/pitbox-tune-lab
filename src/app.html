@@ -236,7 +236,8 @@ details summary{cursor:pointer;color:var(--roll)}
       <p>Open a <b>.bbl</b> or <b>.bfl</b> file straight from your flight controller. It's decoded and analysed in this browser — nothing is uploaded and no MATLAB Runtime is needed.</p>
       <button class="btn pri" id="openBtn2">Open log</button>
       <button class="btn" id="sampleBtn">Try a sample flight</button>
-      <p class="note" style="margin-top:18px">Best results: Betaflight 4.2 or newer, 2 kHz logging, unfiltered gyro logged, and a 60–90 s pack with flips, rolls and throttle chops.</p>
+      <p class="note" style="margin-top:18px"><b>Tuning advice is a guide, not a guarantee.</b> Change one thing per pack, check motor temperatures after each flight, take the props off for any bench testing, and fly at your own risk.</p>
+      <p class="note">Best results: Betaflight 4.2 or newer, 2 kHz logging, unfiltered gyro logged, and a 60–90 s pack with flips, rolls and throttle chops.</p>
       <p class="err" id="loadErr"></p>
     </div>
   </section>
@@ -299,7 +300,8 @@ details summary{cursor:pointer;color:var(--roll)}
             <header><b>CLI patch</b><button class="copy" id="copyCli">Copy</button></header>
             <pre id="cli"></pre>
           </div>
-          <p class="note" id="cliNote" style="margin:8px 2px 18px"></p>
+          <p class="note" id="cliNote" style="margin:8px 2px 6px"></p>
+          <p class="note" style="margin:0 2px 18px">Advice is a guide only. Back up your settings first (CLI <code>diff all</code>), change one thing per pack, check motor temps after each flight, and fly at your own risk.</p>
           <div id="pidTableWrap" class="scroll"></div>
           <div id="dq" style="margin-top:18px"></div>
         </div>
@@ -353,6 +355,7 @@ details summary{cursor:pointer;color:var(--roll)}
     </div>
   </section>
 </main>
+<footer class="wrap note" style="padding-block:28px 40px;border-top:1px solid var(--line);margin-top:20px">PitBox Tune Lab is free software under the GPL-3.0 licence, provided without warranty. Blackbox decoding is based on Betaflight Blackbox Explorer (GPL-3.0). Not affiliated with Betaflight or PIDtoolbox. <a href="https://github.com/SonnysRage/pitbox-tune-lab" style="color:var(--roll)">Source code</a></footer>
 <div class="busy" id="busy"><div><svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="r1" cx="42" cy="42" r="38" fill="none" stroke="#39ff88" stroke-width="3" stroke-dasharray="60 180" stroke-linecap="round"/><circle class="r2" cx="42" cy="42" r="28" fill="none" stroke="#ff2e97" stroke-width="3" stroke-dasharray="40 136" stroke-linecap="round"/><circle cx="42" cy="42" r="4" fill="#38e1ff"/></svg><b id="busyT">Decoding log…</b><div class="prog"><i id="busyP"></i></div></div></div>
 
 <script>/*@@ENGINE@@*/</script>
