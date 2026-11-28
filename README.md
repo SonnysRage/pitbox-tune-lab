@@ -95,6 +95,12 @@ The tuning advice comes from established tuning practice and has been calibrated
 - **Take the props off** for any bench testing with a battery connected.
 - Fly in a safe place, within the law where you live.
 
+**Built-in safety limits:**
+- No single increase bigger than **10% per pack**.
+- Increases stop at **30% above the first tune Tune Lab saw** for that quad. Going past that usually means a hardware problem, not a tuning one.
+- Logs below 1 kHz, or without unfiltered gyro, can't show motor noise. From those logs Tune Lab **never suggests more D or less filtering**, only reductions.
+- Changes that could stop the quad arming (like bidirectional DShot) carry a warning and the undo command.
+
 PitBox Tune Lab is provided **"as is", without warranty of any kind** (see the licence). You are responsible for the changes you make to your aircraft. The 3D attitude is rebuilt from the gyro with gentle self-levelling, so flips and rolls replay faithfully but slow drift is approximate.
 
 ## Under the hood

@@ -90,6 +90,12 @@ button,select,input{font:inherit;color:inherit}
 @keyframes blink{50%{opacity:.25}}
 .patch pre{margin:0;padding:14px;font:13.5px/1.75 "JetBrains Mono",ui-monospace,Consolas,monospace;overflow-x:auto;white-space:pre;min-height:120px;text-shadow:0 0 6px rgba(57,255,136,.35)}
 .patch .c{color:#5f7f8f;text-shadow:none}
+.patch .w{color:#ffc23d;text-shadow:0 0 6px rgba(255,194,61,.4)}
+.warnbox{border:1px solid rgba(255,194,61,.55);background:rgba(255,194,61,.08);border-radius:6px;padding:12px 14px;margin-bottom:12px;font-size:14px}
+.warnbox b{color:#ffc23d}
+.warnbox ul{margin:6px 0 0;padding-left:18px}
+.warnbox li{margin:2px 0}
+.linkbtn{background:none;border:0;color:var(--mute);text-decoration:underline;cursor:pointer;font-size:13px;padding:0}
 .patch .cur{display:inline-block;width:8px;height:1.1em;background:var(--roll);vertical-align:text-bottom;animation:blink 1s steps(1) infinite}
 .copy{background:transparent;color:var(--roll);border:1px solid var(--roll);border-radius:4px;height:34px;padding:0 14px;font-weight:700;cursor:pointer;transition:background .2s,color .2s}
 .copy:hover{background:var(--roll);color:#03110a;box-shadow:var(--glow)}
@@ -296,12 +302,17 @@ details summary{cursor:pointer;color:var(--roll)}
           <div id="findings" style="margin-top:22px"></div>
         </div>
         <div>
+          <div class="warnbox" role="note"><b>⚠ Before you paste this</b>
+            <ul><li>Back up first: type <code>diff all</code> in the CLI and save the output, so you can always go back.</li>
+            <li><b>Props off</b> for any bench testing with a battery plugged in.</li>
+            <li>Fly one gentle pack, then <b>land and feel the motors</b>. If they're too hot to hold, undo the change.</li>
+            <li>One patch per pack. Don't stack several patches without flying in between.</li></ul></div>
           <div class="patch">
             <header><b>CLI patch</b><button class="copy" id="copyCli">Copy</button></header>
             <pre id="cli"></pre>
           </div>
           <p class="note" id="cliNote" style="margin:8px 2px 6px"></p>
-          <p class="note" style="margin:0 2px 18px">Advice is a guide only. Back up your settings first (CLI <code>diff all</code>), change one thing per pack, check motor temps after each flight, and fly at your own risk.</p>
+          <p class="note" style="margin:0 2px 18px">Advice is a guide only and you fly at your own risk. Increases are capped at 10% per pack and 30% above this quad's first analysed tune. <button class="linkbtn" id="resetBase">Reset safety baseline</button></p>
           <div id="pidTableWrap" class="scroll"></div>
           <div id="dq" style="margin-top:18px"></div>
         </div>
@@ -436,7 +447,11 @@ async function loadFlight(i) {
 async function runAnalysis(range) {
   busy(true, "Analysing…"); prog(.6); await tick();
   S.an = AN.analyze(S.fl, range); prog(.9); await tick();
-  S.adv = ADV.advise(S.fl, S.an);
+  const bKey = "tunelab.base." + (S.fl.craft || "unnamed") + "|" + (S.fl.board || "") + "|" + S.fl.fw.str;
+  let baseline = null; try { baseline = JSON.parse(localStorage.getItem(bKey) || "null"); } catch (e) {}
+  if (!baseline) { baseline = S.fl.cfg.pids.map(p => ({ P: p.P, I: p.I, D: p.D, F: p.F })); try { localStorage.setItem(bKey, JSON.stringify(baseline)); } catch (e) {} }
+  S.bKey = bKey;
+  S.adv = ADV.advise(S.fl, S.an, { baseline });
   busy(false);
   $("#empty").hidden = true; $("#report").hidden = false;
   if (!S.holoFor || S.holoFor !== S.fl) { S.holoFor = S.fl; RMAX = rateMax(); setupHolo(); }
@@ -622,7 +637,8 @@ function renderAll() {
   // CLI
   const lines = [];
   lines.push(`<span class="c"># PitBox Tune Lab · ${esc(fl.craft || "unnamed craft")} · ${esc(fl.fw.name)} ${esc(fl.fw.str)}</span>`);
-  if (adv.cli.length) { lines.push(`<span class="c"># Tune changes</span>`); adv.cli.forEach(l => lines.push(esc(l))); }
+  const cl = l => l.startsWith("# WARNING") ? `<span class="w">${esc(l)}</span>` : l.startsWith("#") ? `<span class="c">${esc(l)}</span>` : esc(l);
+  if (adv.cli.length) { lines.push(`<span class="w"># BACK UP FIRST: run 'diff all' and save the output</span>`, `<span class="w"># Props off on the bench. Feel the motors after one pack.</span>`); lines.push(`<span class="c"># Tune changes</span>`); adv.cli.forEach(l => lines.push(cl(l))); }
   if (adv.logCli.length) { lines.push(`<span class="c"># Better logging for next time</span>`); adv.logCli.forEach(l => lines.push(esc(l))); }
   if (!adv.cli.length && !adv.logCli.length) lines.push(`<span class="c"># Nothing to change from this flight</span>`);
   else lines.push("save");
@@ -666,6 +682,7 @@ new MutationObserver(drawVisible).observe(document.documentElement, { attributes
 $("#pinBtn").onclick = () => { const { an, fl } = S; S.pinned = { label: `${fl.craft || S.name} (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`, step: an.step.map(s => s ? { t: s.t, y: Array.from(s.y), metrics: s.metrics } : null) }; try { localStorage.setItem("tunelab.pinned", JSON.stringify(S.pinned)); } catch (e) {} renderAll(); };
 $("#unpinBtn").onclick = () => { S.pinned = null; try { localStorage.removeItem("tunelab.pinned"); } catch (e) {} renderAll(); };
 
+$("#resetBase").onclick = async () => { try { localStorage.removeItem(S.bKey); } catch (e) {} $("#resetBase").textContent = "Baseline reset to this tune"; await runAnalysis(S.an.range); };
 // ---------- Copy ----------
 $("#copyCli").onclick = async () => { const d = document.createElement("div"); d.innerHTML = $("#cli").dataset.full || $("#cli").innerHTML; const txt = d.textContent; try { await navigator.clipboard.writeText(txt); $("#copyCli").textContent = "Copied"; } catch (e) { const r = document.createRange(); r.selectNodeContents($("#cli")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("#copyCli").textContent = "Selected — press Ctrl+C"; } setTimeout(() => $("#copyCli").textContent = "Copy", 2000); };
 
