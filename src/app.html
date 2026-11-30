@@ -592,7 +592,7 @@ async function usbDisconnect() { if (U.conn) { try { await U.conn.client.close()
 function usbErr(e) {
   const m = e && e.message || String(e);
   if (e && e.name === "NotFoundError") return FCUSB.isAndroid ? "No device picked. If the quad wasn't in the list, check the cable and OTG adapter (some phones need OTG switched on in Settings), and use a lead that carries data, not just charge." : "No device picked. If the list was empty, your computer can't see the flight controller as a serial (COM) port. Check it shows up in Betaflight Configurator; on Windows that usually means installing the STM32 VCP driver. A phone with Chrome and an OTG adapter doesn't need a driver.";
-  if (/claim|busy|access denied|Failed to open|in use/i.test(m)) return "The quad's USB port is busy. Close Betaflight Configurator (or any other app using it), unplug and replug the quad, then try again.";
+  if (/claim|busy|access denied|Failed to open|in use|already open/i.test(m) || (e && (e.name === "NetworkError" || e.name === "InvalidStateError"))) return "The quad's USB port is busy. Click Disconnect in Betaflight (app.betaflight.com or Configurator) or close it, then try again. If that doesn't do it, unplug and replug the quad.";
   if (/timeout/.test(m)) return "The quad didn't answer. Unplug it, wait a second, plug it back in and try again.";
   return m;
 }
@@ -604,7 +604,7 @@ $("#usbBtn").onclick = $("#usbBtn2").onclick = openUsb;
 $("#usbClose").onclick = async () => { if (U.abort) { U.abort.abort(); return; } await usbDisconnect(); $("#usbInfo").hidden = true; $("#usbDlg").close(); };
 $("#usbDlg").addEventListener("cancel", e => { if (U.abort) e.preventDefault(); });
 $("#usbConnect").onclick = async () => {
-  $("#usbStatus").textContent = "Pick your flight controller in the list…";
+  $("#usbStatus").textContent = FCUSB.isAndroid ? "Pick your flight controller in the list…" : "Pick your flight controller in the list. On Windows it's usually called something like \"STM32 Virtual ComPort (COM5)\".";
   try {
     U.conn = await FCUSB.connect(); U.conn.transport.onClose = () => { U.conn = null; $("#usbStatus").textContent = "The quad was disconnected."; usbState("idle"); };
     $("#usbStatus").textContent = "Talking to the flight controller…";

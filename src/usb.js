@@ -89,7 +89,8 @@ const FCUSB = (() => {
     return t;
   }
   async function openSerial() {
-    const port = await navigator.serial.requestPort({ filters: USB_FILTERS.filter(f => f.vendorId).map(f => ({ usbVendorId: f.vendorId })) });
+    // no filter: list every serial port, like Betaflight Configurator (boards use many different USB IDs)
+    const port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200, bufferSize: 65536 });
     let closed = false, onData = null; const reader = port.readable.getReader(), writer = port.writable.getWriter();
     (async () => {
