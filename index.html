@@ -1907,7 +1907,8 @@ const FCUSB = (() => {
   const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
   const hasUSB = typeof navigator !== "undefined" && !!navigator.usb;
   const hasSerial = typeof navigator !== "undefined" && !!navigator.serial;
-  const supported = () => hasUSB || hasSerial;
+  const capUSB = () => typeof window !== "undefined" && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PitboxUsb;
+  const supported = () => !!capUSB() || hasUSB || hasSerial;
 
   // ---------- CRC + framing ----------
   function crc8dvb(crc, b) { crc ^= b; for (let i = 0; i < 8; i++) crc = crc & 0x80 ? ((crc << 1) ^ 0xd5) & 0xff : (crc << 1) & 0xff; return crc; }
@@ -2006,8 +2007,29 @@ const FCUSB = (() => {
     };
     return t;
   }
+  // Android app (APK): native USB bridge, because the app's WebView has no WebUSB
+  const b64 = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+  async function openCapacitor() {
+    const P = capUSB();
+    let info;
+    try { info = await P.open(); }
+    catch (e) { const err = new Error(e && e.message || "USB error"); if (e && e.code === "NOT_FOUND") err.name = "NotFoundError"; throw err; }
+    let onData = null, closed = false; const subs = [];
+    subs.push(await P.addListener("data", d => { if (onData && d && d.data) onData(unb64(d.data)); }));
+    subs.push(await P.addListener("closed", () => { if (!closed) { closed = true; if (t.onClose) t.onClose(new Error("disconnected")); } }));
+    const t = {
+      kind: "app", name: info && info.name || "USB device",
+      write: async b => { await P.write({ data: b64(b) }); },
+      set onData(f) { onData = f; },
+      close: async () => { closed = true; for (const s of subs) { try { await s.remove(); } catch (e) {} } try { await P.close(); } catch (e) {} },
+      onClose: null,
+    };
+    return t;
+  }
   // Android Chrome has WebUSB but no USB serial; desktop Chrome/Edge use Web Serial (the OS driver owns the port)
   async function openTransport(mode) {
+    if (capUSB()) return openCapacitor();
     if (mode === "usb") { if (!hasUSB) throw new Error("This browser has no WebUSB."); return openWebUSB(); }
     if (mode === "serial") { if (!hasSerial) throw new Error("This browser has no Web Serial."); return openSerial(); }
     if (hasUSB && (isAndroid || !hasSerial)) return openWebUSB(); if (hasSerial) return openSerial(); throw new Error("This browser can't talk to USB devices. Use Chrome or Edge.");
@@ -2248,7 +2270,7 @@ const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
 function usbState(st) { // idle | connected | busy
   $("#usbConnect").hidden = st !== "idle"; $("#usbAlt").hidden = st !== "idle" || FCUSB.isAndroid || !FCUSB.hasUSB || !FCUSB.hasSerial; const c = st === "connected";
   const fl = U.sum && U.sum.supported;
-  $("#usbGet").hidden = !(c && fl && U.sum.used > 0); $("#usbSaveRow").hidden = !(c && fl && U.sum.used > 0);
+  $("#usbGet").hidden = !(c && fl && U.sum.used > 0); $("#usbSaveRow").hidden = !(c && fl && U.sum.used > 0) || !!window.Capacitor;
   $("#usbErase").hidden = !(c && fl && U.sum.used > 0); $("#usbMsc").hidden = !c;
   $("#usbClose").textContent = st === "busy" ? "Cancel" : "Close";
 }
@@ -2270,7 +2292,7 @@ $("#usbDlg").addEventListener("cancel", e => { if (U.abort) e.preventDefault(); 
 $("#usbConnect").onclick = () => usbConnect();
 $("#usbAlt").onclick = () => usbConnect("usb");
 async function usbConnect(mode) {
-  $("#usbStatus").textContent = FCUSB.isAndroid ? "Pick your flight controller in the list…" : "Pick your flight controller in the list. On Windows it's usually called something like \"STM32 Virtual ComPort (COM5)\".";
+  $("#usbStatus").textContent = window.Capacitor ? "Looking for the flight controller… Android will ask to allow USB access the first time." : FCUSB.isAndroid ? "Pick your flight controller in the list…" : "Pick your flight controller in the list. On Windows it's usually called something like \"STM32 Virtual ComPort (COM5)\".";
   try {
     U.conn = await FCUSB.connect(mode); U.conn.transport.onClose = () => { U.conn = null; $("#usbStatus").textContent = "The quad was disconnected."; usbState("idle"); };
     $("#usbStatus").textContent = "Talking to the flight controller…";
@@ -2297,7 +2319,7 @@ $("#usbGet").onclick = async () => {
     U.abort = null;
     const d = new Date(), z = n => String(n).padStart(2, "0");
     const name = `BTFL_${(U.info.name || "quad").replace(/[^\w-]+/g, "_")}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.BBL`;
-    if ($("#usbSave").checked) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+    if ($("#usbSave").checked && !window.Capacitor) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
     $("#usbStatus").textContent = `Downloaded ${mb(data.length)} in ${Math.round((performance.now() - t0) / 1000)} s.`;
     await usbDisconnect(); $("#usbDlg").close(); $("#usbInfo").hidden = true;
     S.sample = false; await loadBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), name);

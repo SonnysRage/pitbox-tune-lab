@@ -81,7 +81,7 @@ A holographic model of your quad replays the flight. Its attitude is rebuilt fro
 
 No need for Betaflight Configurator to get your logs off. Tap **Read quad**, plug the quad in by USB (props off, no battery needed) and pick it from the list. Tune Lab downloads the logs from the onboard flash over MSP, saves a copy of the `.BBL` file and analyses it straight away. It can also erase the flash afterwards, or restart an SD-card board as a USB drive.
 
-- **Android:** Chrome or the installed web app, with a USB OTG adapter. (Not in the APK yet: Android's app web view has no USB access.)
+- **Android:** Chrome or the installed web app, with a USB OTG adapter. The Android APK works too (it asks for USB permission the first time).
 - **Windows / Mac / Linux:** Chrome or Edge. Windows needs the flight controller's VCP driver, the same one Betaflight Configurator uses.
 - Firefox and Safari can't talk to USB devices.
 

@@ -47,6 +47,12 @@ jobs:
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           rm -f android/app/src/main/res/drawable-*/splash.png
           cp -r res/* android/app/src/main/res/
+          # native USB serial bridge (WebView has no WebUSB)
+          JAVA=android/app/src/main/java/io/github/sonnysrage/pitboxtunelab
+          ls "$JAVA"
+          cp native/*.java "$JAVA/"
+          sed -i 's#<application#<uses-feature android:name="android.hardware.usb.host" android:required="false" />\n    <application#' android/app/src/main/AndroidManifest.xml
+          grep -n "usb.host" android/app/src/main/AndroidManifest.xml
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.${{ github.run_number }}\"/" android/app/build.gradle
           grep -n "versionCode\|versionName" android/app/build.gradle
           npx cap sync android

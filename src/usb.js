@@ -9,7 +9,8 @@ const FCUSB = (() => {
   const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
   const hasUSB = typeof navigator !== "undefined" && !!navigator.usb;
   const hasSerial = typeof navigator !== "undefined" && !!navigator.serial;
-  const supported = () => hasUSB || hasSerial;
+  const capUSB = () => typeof window !== "undefined" && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PitboxUsb;
+  const supported = () => !!capUSB() || hasUSB || hasSerial;
 
   // ---------- CRC + framing ----------
   function crc8dvb(crc, b) { crc ^= b; for (let i = 0; i < 8; i++) crc = crc & 0x80 ? ((crc << 1) ^ 0xd5) & 0xff : (crc << 1) & 0xff; return crc; }
@@ -108,8 +109,29 @@ const FCUSB = (() => {
     };
     return t;
   }
+  // Android app (APK): native USB bridge, because the app's WebView has no WebUSB
+  const b64 = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+  async function openCapacitor() {
+    const P = capUSB();
+    let info;
+    try { info = await P.open(); }
+    catch (e) { const err = new Error(e && e.message || "USB error"); if (e && e.code === "NOT_FOUND") err.name = "NotFoundError"; throw err; }
+    let onData = null, closed = false; const subs = [];
+    subs.push(await P.addListener("data", d => { if (onData && d && d.data) onData(unb64(d.data)); }));
+    subs.push(await P.addListener("closed", () => { if (!closed) { closed = true; if (t.onClose) t.onClose(new Error("disconnected")); } }));
+    const t = {
+      kind: "app", name: info && info.name || "USB device",
+      write: async b => { await P.write({ data: b64(b) }); },
+      set onData(f) { onData = f; },
+      close: async () => { closed = true; for (const s of subs) { try { await s.remove(); } catch (e) {} } try { await P.close(); } catch (e) {} },
+      onClose: null,
+    };
+    return t;
+  }
   // Android Chrome has WebUSB but no USB serial; desktop Chrome/Edge use Web Serial (the OS driver owns the port)
   async function openTransport(mode) {
+    if (capUSB()) return openCapacitor();
     if (mode === "usb") { if (!hasUSB) throw new Error("This browser has no WebUSB."); return openWebUSB(); }
     if (mode === "serial") { if (!hasSerial) throw new Error("This browser has no Web Serial."); return openSerial(); }
     if (hasUSB && (isAndroid || !hasSerial)) return openWebUSB(); if (hasSerial) return openSerial(); throw new Error("This browser can't talk to USB devices. Use Chrome or Edge.");

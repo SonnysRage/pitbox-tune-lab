@@ -585,7 +585,7 @@ const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
 function usbState(st) { // idle | connected | busy
   $("#usbConnect").hidden = st !== "idle"; $("#usbAlt").hidden = st !== "idle" || FCUSB.isAndroid || !FCUSB.hasUSB || !FCUSB.hasSerial; const c = st === "connected";
   const fl = U.sum && U.sum.supported;
-  $("#usbGet").hidden = !(c && fl && U.sum.used > 0); $("#usbSaveRow").hidden = !(c && fl && U.sum.used > 0);
+  $("#usbGet").hidden = !(c && fl && U.sum.used > 0); $("#usbSaveRow").hidden = !(c && fl && U.sum.used > 0) || !!window.Capacitor;
   $("#usbErase").hidden = !(c && fl && U.sum.used > 0); $("#usbMsc").hidden = !c;
   $("#usbClose").textContent = st === "busy" ? "Cancel" : "Close";
 }
@@ -607,7 +607,7 @@ $("#usbDlg").addEventListener("cancel", e => { if (U.abort) e.preventDefault(); 
 $("#usbConnect").onclick = () => usbConnect();
 $("#usbAlt").onclick = () => usbConnect("usb");
 async function usbConnect(mode) {
-  $("#usbStatus").textContent = FCUSB.isAndroid ? "Pick your flight controller in the list…" : "Pick your flight controller in the list. On Windows it's usually called something like \"STM32 Virtual ComPort (COM5)\".";
+  $("#usbStatus").textContent = window.Capacitor ? "Looking for the flight controller… Android will ask to allow USB access the first time." : FCUSB.isAndroid ? "Pick your flight controller in the list…" : "Pick your flight controller in the list. On Windows it's usually called something like \"STM32 Virtual ComPort (COM5)\".";
   try {
     U.conn = await FCUSB.connect(mode); U.conn.transport.onClose = () => { U.conn = null; $("#usbStatus").textContent = "The quad was disconnected."; usbState("idle"); };
     $("#usbStatus").textContent = "Talking to the flight controller…";
@@ -634,7 +634,7 @@ $("#usbGet").onclick = async () => {
     U.abort = null;
     const d = new Date(), z = n => String(n).padStart(2, "0");
     const name = `BTFL_${(U.info.name || "quad").replace(/[^\w-]+/g, "_")}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.BBL`;
-    if ($("#usbSave").checked) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+    if ($("#usbSave").checked && !window.Capacitor) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
     $("#usbStatus").textContent = `Downloaded ${mb(data.length)} in ${Math.round((performance.now() - t0) / 1000)} s.`;
     await usbDisconnect(); $("#usbDlg").close(); $("#usbInfo").hidden = true;
     S.sample = false; await loadBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), name);
