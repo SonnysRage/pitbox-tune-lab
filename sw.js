@@ -1,5 +1,5 @@
 // PitBox Tune Lab offline cache. Version changes on every build so phones pick up updates.
-const CACHE = "tunelab-8932b875b3e9";
+const CACHE = "tunelab-fbb348705301";
 const CORE = ["./", "index.html", "manifest.webmanifest", "vendor/three.min.js", "fonts/fonts.css", "fonts/chakra-petch-latin-400-normal.woff2", "fonts/chakra-petch-latin-500-normal.woff2", "fonts/chakra-petch-latin-600-normal.woff2", "fonts/chakra-petch-latin-700-normal.woff2", "fonts/jetbrains-mono-latin-400-normal.woff2", "fonts/orbitron-latin-600-normal.woff2", "fonts/orbitron-latin-700-normal.woff2", "fonts/orbitron-latin-800-normal.woff2", "icons/icon-192.png", "icons/icon-512.png", "icons/favicon-32.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
