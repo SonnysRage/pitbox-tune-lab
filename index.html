@@ -175,7 +175,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .usbinfo b{color:#fff}
 .uprog{height:8px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-top:12px}
 .uprog i{display:block;height:100%;width:0;background:var(--yaw);box-shadow:0 0 10px var(--yaw)}
-.ucheck{display:flex!important;align-items:center;gap:8px;margin:12px 0 0!important}
+.ucheck:not([hidden]){display:flex!important;align-items:center;gap:8px;margin:12px 0 0!important}
 .btn.danger:hover:not(:disabled){border-color:var(--bad);box-shadow:0 0 14px rgba(255,46,95,.45)}
 #installBtn{background:none;color:var(--roll);box-shadow:none;outline:1px solid var(--roll);outline-offset:-1px}
 .pwchip{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid #ff2e97;border-radius:3px;color:#ff8cc6;font-weight:700;letter-spacing:.08em;text-shadow:0 0 8px #ff2e97;box-shadow:0 0 12px rgba(255,46,151,.45);animation:pwb .5s steps(2) infinite}
@@ -2220,7 +2220,7 @@ function usbState(st) { // idle | connected | busy
 async function usbDisconnect() { if (U.conn) { try { await U.conn.client.close(); } catch (e) {} } U.conn = null; U.sum = null; }
 function usbErr(e) {
   const m = e && e.message || String(e);
-  if (e && e.name === "NotFoundError") return "No device picked. If the quad wasn't in the list, check the cable" + (FCUSB.isAndroid ? " and OTG adapter (some phones need OTG switched on in Settings)." : ".");
+  if (e && e.name === "NotFoundError") return FCUSB.isAndroid ? "No device picked. If the quad wasn't in the list, check the cable and OTG adapter (some phones need OTG switched on in Settings), and use a lead that carries data, not just charge." : "No device picked. If the list was empty, your computer can't see the flight controller as a serial (COM) port. Check it shows up in Betaflight Configurator; on Windows that usually means installing the STM32 VCP driver. A phone with Chrome and an OTG adapter doesn't need a driver.";
   if (/claim|busy|access denied|Failed to open|in use/i.test(m)) return "The quad's USB port is busy. Close Betaflight Configurator (or any other app using it), unplug and replug the quad, then try again.";
   if (/timeout/.test(m)) return "The quad didn't answer. Unplug it, wait a second, plug it back in and try again.";
   return m;
