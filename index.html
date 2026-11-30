@@ -170,6 +170,13 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--roll),var(--yaw));box-shadow:var(--glow);transition:width .15s}
 .note{font-size:13px;color:var(--mute)}
 [hidden]{display:none!important}
+#usbBtn{background:none;color:var(--yaw);box-shadow:none;outline:1px solid var(--yaw);outline-offset:-1px}
+.usbinfo{background:var(--code);border:1px solid var(--line);border-radius:4px;padding:10px 12px;font-size:14px;margin-top:12px}
+.usbinfo b{color:#fff}
+.uprog{height:8px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-top:12px}
+.uprog i{display:block;height:100%;width:0;background:var(--yaw);box-shadow:0 0 10px var(--yaw)}
+.ucheck:not([hidden]){display:flex!important;align-items:center;gap:8px;margin:12px 0 0!important}
+.btn.danger:hover:not(:disabled){border-color:var(--bad);box-shadow:0 0 14px rgba(255,46,95,.45)}
 #installBtn{background:none;color:var(--roll);box-shadow:none;outline:1px solid var(--roll);outline-offset:-1px}
 .pwchip{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid #ff2e97;border-radius:3px;color:#ff8cc6;font-weight:700;letter-spacing:.08em;text-shadow:0 0 8px #ff2e97;box-shadow:0 0 12px rgba(255,46,151,.45);animation:pwb .5s steps(2) infinite}
 @keyframes pwb{50%{opacity:.55}}
@@ -261,6 +268,7 @@ details summary{cursor:pointer;color:var(--roll)}
   <span class="meta" id="fileMeta"></span>
   <select id="flightSel" aria-label="Flight in this file" hidden></select>
   <button class="sbtn" id="installBtn" hidden>Install app</button>
+  <button class="sbtn" id="usbBtn" hidden title="Download logs from the flight controller over USB">Read quad</button>
   <button class="sbtn" id="openBtn">Open log</button>
   <input type="file" id="fileIn" hidden>
 </div></div>
@@ -283,6 +291,7 @@ details summary{cursor:pointer;color:var(--roll)}
       <p>Open a <b>.bbl</b> or <b>.bfl</b> file straight from your flight controller. It's decoded and analysed in this browser — nothing is uploaded and no MATLAB Runtime is needed.</p>
       <button class="btn pri" id="openBtn2">Open log</button>
       <button class="btn" id="sampleBtn">Try a sample flight</button>
+      <button class="btn" id="usbBtn2" hidden>Read from quad (USB)</button>
       <p class="note" style="margin-top:18px"><b>Tuning advice is a guide, not a guarantee.</b> Change one thing per pack, check motor temperatures after each flight, take the props off for any bench testing, and fly at your own risk.</p>
       <p class="note">Best results: Betaflight 4.2 or newer, 2 kHz logging, unfiltered gyro logged, and a 60–90 s pack with flips, rolls and throttle chops.</p>
       <p class="err" id="loadErr"></p>
@@ -434,6 +443,23 @@ details summary{cursor:pointer;color:var(--roll)}
   <pre id="fbPrev"></pre>
   <p class="note">Opens a public GitHub issue (free GitHub account needed). To include the log, drag it into the issue. GitHub won't take .bbl files directly, so zip it first. Issues are public, so don't attach a log with GPS data from near your home.</p>
   <div class="row"><button class="btn pri" id="fbGo">Open GitHub issue</button><button class="btn" id="fbCopy">Copy stats</button><button class="btn" id="fbCancel">Cancel</button><span class="note" id="fbNote"></span></div>
+</dialog>
+<dialog class="fb" id="usbDlg" aria-labelledby="usbTitle">
+  <h2 id="usbTitle">Read logs from your quad</h2>
+  <div id="usbIntro">
+    <p class="note" style="margin:0">Take the props off. Plug the quad into this device with its USB lead (on a phone, through a USB OTG adapter). No battery needed. Close Betaflight Configurator first if it's open.</p>
+  </div>
+  <div class="usbinfo" id="usbInfo" hidden></div>
+  <label class="ucheck" id="usbSaveRow" hidden><input type="checkbox" id="usbSave" checked> Also save the log file to this device</label>
+  <div class="uprog" id="usbProgW" hidden><i id="usbProg"></i></div>
+  <p class="note" id="usbStatus" aria-live="polite"></p>
+  <div class="row">
+    <button class="btn pri" id="usbConnect">Connect</button>
+    <button class="btn pri" id="usbGet" hidden>Download &amp; analyse</button>
+    <button class="btn" id="usbMsc" hidden>Open as USB drive</button>
+    <button class="btn danger" id="usbErase" hidden>Erase logs</button>
+    <button class="btn" id="usbClose">Close</button>
+  </div>
 </dialog>
 <div class="busy" id="busy"><div><svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="r1" cx="42" cy="42" r="38" fill="none" stroke="#39ff88" stroke-width="3" stroke-dasharray="60 180" stroke-linecap="round"/><circle class="r2" cx="42" cy="42" r="28" fill="none" stroke="#ff2e97" stroke-width="3" stroke-dasharray="40 136" stroke-linecap="round"/><circle cx="42" cy="42" r="4" fill="#38e1ff"/></svg><b id="busyT">Decoding log…</b><div class="prog"><i id="busyP"></i></div></div></div>
 
@@ -1868,6 +1894,186 @@ const HOLO = (() => {
 
   return { create, buildAttitude };
 })();
+
+/* PitBox Tune Lab — read blackbox logs straight off a Betaflight flight controller over USB.
+ * Talks MSP v2 (the protocol Betaflight Configurator uses) over WebUSB (Android Chrome) or Web Serial (desktop Chrome/Edge).
+ * Commands used: API_VERSION, FC_VARIANT, FC_VERSION, BOARD_INFO, NAME, DATAFLASH_SUMMARY, DATAFLASH_READ, DATAFLASH_ERASE, REBOOT (MSC).
+ * GPL-3.0, part of PitBox Tune Lab. */
+const FCUSB = (() => {
+  const MSP = { API_VERSION: 1, FC_VARIANT: 2, FC_VERSION: 3, BOARD_INFO: 4, NAME: 10, REBOOT: 68, DATAFLASH_SUMMARY: 70, DATAFLASH_READ: 71, DATAFLASH_ERASE: 72 };
+  // USB IDs used by Betaflight boards: STM32 VCP, AT32, APM32, GD32 / generic CDC
+  const USB_FILTERS = [{ vendorId: 0x0483 }, { vendorId: 0x2e3c }, { vendorId: 0x314b }, { vendorId: 0x28e9 }, { classCode: 0x02 }];
+  const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+  const hasUSB = typeof navigator !== "undefined" && !!navigator.usb;
+  const hasSerial = typeof navigator !== "undefined" && !!navigator.serial;
+  const supported = () => hasUSB || hasSerial;
+
+  // ---------- CRC + framing ----------
+  function crc8dvb(crc, b) { crc ^= b; for (let i = 0; i < 8; i++) crc = crc & 0x80 ? ((crc << 1) ^ 0xd5) & 0xff : (crc << 1) & 0xff; return crc; }
+  function encodeV2(cmd, payload = new Uint8Array(0)) {
+    const n = payload.length, f = new Uint8Array(9 + n);
+    f[0] = 36; f[1] = 88; f[2] = 60; // "$X<"
+    f[3] = 0; f[4] = cmd & 0xff; f[5] = cmd >> 8; f[6] = n & 0xff; f[7] = n >> 8; f.set(payload, 8);
+    let c = 0; for (let i = 3; i < 8 + n; i++) c = crc8dvb(c, f[i]); f[8 + n] = c; return f;
+  }
+  // streaming parser for "$X>" / "$X!" replies (also accepts MSP v1 "$M>" replies)
+  function Parser(onFrame) {
+    let buf = new Uint8Array(0);
+    const push = chunk => {
+      const nb = new Uint8Array(buf.length + chunk.length); nb.set(buf); nb.set(chunk, buf.length); buf = nb;
+      for (;;) {
+        let s = -1; for (let i = 0; i + 1 < buf.length; i++) if (buf[i] === 36 && (buf[i + 1] === 88 || buf[i + 1] === 77)) { s = i; break; }
+        if (s < 0) { buf = buf.length ? buf.slice(-1) : buf; return; }
+        if (s > 0) buf = buf.slice(s);
+        if (buf.length < 3) return;
+        const v2 = buf[1] === 88, err = buf[2] === 33;
+        if (buf[2] !== 62 && buf[2] !== 33) { buf = buf.slice(1); continue; }
+        if (v2) {
+          if (buf.length < 8) return;
+          const cmd = buf[4] | buf[5] << 8, n = buf[6] | buf[7] << 8;
+          if (buf.length < 9 + n) return;
+          let c = 0; for (let i = 3; i < 8 + n; i++) c = crc8dvb(c, buf[i]);
+          const ok = c === buf[8 + n], payload = buf.slice(8, 8 + n); buf = buf.slice(9 + n);
+          if (ok) onFrame({ cmd, payload, err }); else onFrame({ cmd, payload: null, err: true, crc: true });
+        } else {
+          if (buf.length < 5) return;
+          const n = buf[3], cmd = buf[4]; if (buf.length < 6 + n) return;
+          let c = n ^ cmd; for (let i = 0; i < n; i++) c ^= buf[5 + i];
+          const ok = c === buf[5 + n], payload = buf.slice(5, 5 + n); buf = buf.slice(6 + n);
+          onFrame({ cmd, payload: ok ? payload : null, err: err || !ok, crc: !ok });
+        }
+      }
+    };
+    return { push };
+  }
+
+  // ---------- transports ----------
+  async function openWebUSB() {
+    const dev = await navigator.usb.requestDevice({ filters: USB_FILTERS });
+    await dev.open();
+    if (!dev.configuration) await dev.selectConfiguration(1);
+    let dataIf = null, ctrlIf = null, epIn = null, epOut = null;
+    for (const itf of dev.configuration.interfaces) {
+      const alt = itf.alternates[0];
+      if (alt.interfaceClass === 0x0a) { const i = alt.endpoints.find(e => e.direction === "in" && e.type === "bulk"), o = alt.endpoints.find(e => e.direction === "out" && e.type === "bulk"); if (i && o) { dataIf = itf.interfaceNumber; epIn = i.endpointNumber; epOut = o.endpointNumber; } }
+      if (alt.interfaceClass === 0x02) ctrlIf = itf.interfaceNumber;
+    }
+    if (dataIf == null) throw new Error("This USB device doesn't look like a flight controller serial port.");
+    if (ctrlIf != null) { try { await dev.claimInterface(ctrlIf); } catch (e) { ctrlIf = null; } }
+    await dev.claimInterface(dataIf);
+    if (ctrlIf != null) {
+      try {
+        // 115200 8N1, then raise DTR/RTS so the VCP starts talking
+        const lc = new Uint8Array([0x00, 0xc2, 0x01, 0x00, 0, 0, 8]);
+        await dev.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x20, value: 0, index: ctrlIf }, lc);
+        await dev.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x22, value: 0x03, index: ctrlIf });
+      } catch (e) {}
+    }
+    let closed = false, onData = null;
+    (async () => {
+      while (!closed) {
+        try { const r = await dev.transferIn(epIn, 16384); if (r.data && r.data.byteLength && onData) onData(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)); }
+        catch (e) { if (!closed) { closed = true; if (t.onClose) t.onClose(e); } }
+      }
+    })();
+    const t = {
+      kind: "usb", name: dev.productName || "USB device",
+      write: async b => { await dev.transferOut(epOut, b); },
+      set onData(f) { onData = f; },
+      close: async () => { closed = true; try { await dev.releaseInterface(dataIf); } catch (e) {} try { await dev.close(); } catch (e) {} },
+      onClose: null,
+    };
+    return t;
+  }
+  async function openSerial() {
+    // no filter: list every serial port, like Betaflight Configurator (boards use many different USB IDs)
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200, bufferSize: 65536 });
+    let closed = false, onData = null; const reader = port.readable.getReader(), writer = port.writable.getWriter();
+    (async () => {
+      while (!closed) {
+        try { const { value, done } = await reader.read(); if (done) break; if (value && onData) onData(value); }
+        catch (e) { if (!closed) { closed = true; if (t.onClose) t.onClose(e); } break; }
+      }
+    })();
+    const t = {
+      kind: "serial", name: "Serial port",
+      write: async b => { await writer.write(b); },
+      set onData(f) { onData = f; },
+      close: async () => { closed = true; try { await reader.cancel(); } catch (e) {} try { reader.releaseLock(); writer.releaseLock(); } catch (e) {} try { await port.close(); } catch (e) {} },
+      onClose: null,
+    };
+    return t;
+  }
+  // Android Chrome has WebUSB but no USB serial; desktop Chrome/Edge use Web Serial (the OS driver owns the port)
+  async function openTransport() { if (hasUSB && (isAndroid || !hasSerial)) return openWebUSB(); if (hasSerial) return openSerial(); throw new Error("This browser can't talk to USB devices. Use Chrome or Edge."); }
+
+  // ---------- MSP client ----------
+  function Client(transport) {
+    const waiters = []; // {cmd, resolve, reject, timer}
+    const parser = Parser(fr => { const i = waiters.findIndex(w => w.cmd === fr.cmd); if (i < 0) return; const w = waiters.splice(i, 1)[0]; clearTimeout(w.timer); if (fr.err) w.reject(new Error(fr.crc ? "Checksum error" : `The flight controller rejected command ${fr.cmd}`)); else w.resolve(fr.payload); });
+    transport.onData = d => parser.push(d);
+    let chain = Promise.resolve();
+    function request(cmd, payload, timeout = 1500) {
+      const run = () => new Promise((resolve, reject) => {
+        const w = { cmd, resolve, reject, timer: setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) waiters.splice(i, 1); reject(new Error("timeout")); }, timeout) };
+        waiters.push(w); transport.write(encodeV2(cmd, payload)).catch(e => { clearTimeout(w.timer); const i = waiters.indexOf(w); if (i >= 0) waiters.splice(i, 1); reject(e); });
+      });
+      const p = chain.then(run, run); chain = p.catch(() => {}); return p;
+    }
+    async function retry(cmd, payload, tries = 4, timeout = 1500) { let last; for (let k = 0; k < tries; k++) { try { return await request(cmd, payload, timeout); } catch (e) { last = e; if (!/timeout|Checksum/.test(e.message)) throw e; } } throw last; }
+    const str = p => new TextDecoder().decode(p).replace(/\0+$/, "");
+    async function info() {
+      const api = await retry(MSP.API_VERSION, undefined, 6, 800);
+      const variant = str(await retry(MSP.FC_VARIANT));
+      const ver = await retry(MSP.FC_VERSION);
+      let board = "", name = "";
+      try { const b = await retry(MSP.BOARD_INFO); board = str(b.slice(0, 4)); const nm = boardName(b); if (nm) board = nm; } catch (e) {}
+      try { name = str(await retry(MSP.NAME)); } catch (e) {}
+      return { api: `${api[1]}.${api[2]}`, variant, version: `${ver[0] >= 20 && ver[0] < 100 ? 2000 + ver[0] : ver[0]}.${ver[1]}.${ver[2]}`, board, name };
+    }
+    // BOARD_INFO: id[4], hwRev u16, boardType u8, targetCaps u8, targetNameLen u8, targetName, boardNameLen u8, boardName, ...
+    function boardName(b) { try { let o = 8; const tl = b[o++]; o += tl; const bl = b[o++]; return new TextDecoder().decode(b.slice(o, o + bl)); } catch (e) { return ""; } }
+    async function summary() {
+      const p = await retry(MSP.DATAFLASH_SUMMARY); const v = new DataView(p.buffer, p.byteOffset, p.byteLength);
+      if (p.length < 13) return { supported: false };
+      return { ready: !!(p[0] & 1), supported: !!(p[0] & 2), sectors: v.getUint32(1, true), total: v.getUint32(5, true), used: v.getUint32(9, true) };
+    }
+    async function readChunk(addr, size) {
+      const q = new Uint8Array(7), dv = new DataView(q.buffer); dv.setUint32(0, addr, true); dv.setUint16(4, size, true); q[6] = 0; // no compression
+      let p, a, n, comp;
+      for (let k = 0; ; k++) { // a late reply to an earlier retry can arrive first: ask again until the address matches
+        p = await retry(MSP.DATAFLASH_READ, q, 5, 2500); const v = new DataView(p.buffer, p.byteOffset, p.byteLength);
+        a = v.getUint32(0, true); n = v.getUint16(4, true); comp = p[6];
+        if (a === addr) break; if (k >= 4) throw new Error("Flash read kept coming back for the wrong address");
+      }
+      if (comp !== 0) throw new Error("Compressed flash reads aren't supported");
+      return p.slice(7, 7 + n);
+    }
+    async function download(used, { onProgress, signal, chunk = 4096 } = {}) {
+      const out = new Uint8Array(used); let addr = 0; const t0 = performance.now();
+      while (addr < used) {
+        if (signal && signal.aborted) throw new Error("Download cancelled");
+        const want = Math.min(chunk, used - addr); const d = await readChunk(addr, want);
+        if (!d.length) break;
+        out.set(d.slice(0, used - addr), addr); addr += d.length;
+        if (onProgress) { const s = (performance.now() - t0) / 1000; onProgress(addr / used, addr / Math.max(s, 0.001), addr); }
+      }
+      return out.slice(0, Math.min(addr, used));
+    }
+    async function erase(onWait) {
+      await retry(MSP.DATAFLASH_ERASE, undefined, 2, 3000);
+      const t0 = performance.now();
+      for (;;) { await new Promise(r => setTimeout(r, 1000)); let s = null; try { s = await request(MSP.DATAFLASH_SUMMARY, undefined, 1500); } catch (e) { if (onWait) onWait((performance.now() - t0) / 1000); continue; } const ready = s[0] & 1, used = new DataView(s.buffer, s.byteOffset).getUint32(9, true); if (onWait) onWait((performance.now() - t0) / 1000); if (ready && used === 0) return; if (performance.now() - t0 > 180000) throw new Error("Erase is taking too long"); }
+    }
+    async function rebootMSC() { try { await request(MSP.REBOOT, new Uint8Array([2]), 1500); } catch (e) { if (!/timeout/.test(e.message)) throw e; } }
+    return { request, info, summary, download, erase, rebootMSC, close: () => transport.close() };
+  }
+
+  async function connect() { const t = await openTransport(); try { return { client: Client(t), transport: t }; } catch (e) { await t.close(); throw e; } }
+  return { supported, isAndroid, hasUSB, hasSerial, connect, Client, encodeV2, Parser, MSP };
+})();
+if (typeof module !== "undefined") module.exports = FCUSB;
 </script>
 <script>
 {
@@ -2000,6 +2206,81 @@ let installEv = null;
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; $("#installBtn").hidden = false; });
 addEventListener("appinstalled", () => { installEv = null; $("#installBtn").hidden = true; });
 $("#installBtn").addEventListener("click", async () => { if (!installEv) return; installEv.prompt(); try { await installEv.userChoice; } catch (e) {} installEv = null; $("#installBtn").hidden = true; });
+
+// ---------- Read logs straight off the flight controller (USB / MSP) ----------
+const U = { conn: null, sum: null, info: null, abort: null };
+if (FCUSB.supported() || window.Capacitor) { $("#usbBtn").hidden = false; $("#usbBtn2").hidden = false; }
+const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+function usbState(st) { // idle | connected | busy
+  $("#usbConnect").hidden = st !== "idle"; const c = st === "connected";
+  const fl = U.sum && U.sum.supported;
+  $("#usbGet").hidden = !(c && fl && U.sum.used > 0); $("#usbSaveRow").hidden = !(c && fl && U.sum.used > 0);
+  $("#usbErase").hidden = !(c && fl && U.sum.used > 0); $("#usbMsc").hidden = !c;
+  $("#usbClose").textContent = st === "busy" ? "Cancel" : "Close";
+}
+async function usbDisconnect() { if (U.conn) { try { await U.conn.client.close(); } catch (e) {} } U.conn = null; U.sum = null; }
+function usbErr(e) {
+  const m = e && e.message || String(e);
+  if (e && e.name === "NotFoundError") return FCUSB.isAndroid ? "No device picked. If the quad wasn't in the list, check the cable and OTG adapter (some phones need OTG switched on in Settings), and use a lead that carries data, not just charge." : "No device picked. If the list was empty, your computer can't see the flight controller as a serial (COM) port. Check it shows up in Betaflight Configurator; on Windows that usually means installing the STM32 VCP driver. A phone with Chrome and an OTG adapter doesn't need a driver.";
+  if (/claim|busy|access denied|Failed to open|in use|already open/i.test(m) || (e && (e.name === "NetworkError" || e.name === "InvalidStateError"))) return "The quad's USB port is busy. Click Disconnect in Betaflight (app.betaflight.com or Configurator) or close it, then try again. If that doesn't do it, unplug and replug the quad.";
+  if (/timeout/.test(m)) return "The quad didn't answer. Unplug it, wait a second, plug it back in and try again.";
+  return m;
+}
+function openUsb() {
+  if (!FCUSB.supported()) { $("#usbIntro").innerHTML = `<p class="note" style="margin:0">Reading logs over USB needs Chrome or Edge${window.Capacitor ? ", and isn't in the Android app yet. Open <b>sonnysrage.github.io/pitbox-tune-lab</b> in Chrome on this phone (you can install it from there too)" : ""}. Firefox and Safari can't talk to USB devices.</p>`; $("#usbConnect").hidden = true; }
+  $("#usbStatus").textContent = ""; $("#usbProgW").hidden = true; usbState(U.conn ? "connected" : "idle"); $("#usbDlg").showModal();
+}
+$("#usbBtn").onclick = $("#usbBtn2").onclick = openUsb;
+$("#usbClose").onclick = async () => { if (U.abort) { U.abort.abort(); return; } await usbDisconnect(); $("#usbInfo").hidden = true; $("#usbDlg").close(); };
+$("#usbDlg").addEventListener("cancel", e => { if (U.abort) e.preventDefault(); });
+$("#usbConnect").onclick = async () => {
+  $("#usbStatus").textContent = FCUSB.isAndroid ? "Pick your flight controller in the list…" : "Pick your flight controller in the list. On Windows it's usually called something like \"STM32 Virtual ComPort (COM5)\".";
+  try {
+    U.conn = await FCUSB.connect(); U.conn.transport.onClose = () => { U.conn = null; $("#usbStatus").textContent = "The quad was disconnected."; usbState("idle"); };
+    $("#usbStatus").textContent = "Talking to the flight controller…";
+    U.info = await U.conn.client.info(); U.sum = await U.conn.client.summary();
+    const i = U.info, s = U.sum;
+    const fw = i.variant === "BTFL" ? "Betaflight " + i.version : `${i.variant} ${i.version}`;
+    let fl;
+    if (!s.supported) fl = "No onboard flash found. If your board logs to an SD card, use <b>Open as USB drive</b> and open the log from the drive.";
+    else if (!s.used) fl = `Flash is empty (${mb(s.total)}). Fly a pack with blackbox on, then come back.`;
+    else { const pct = Math.round(s.used / s.total * 100); fl = `<b>${mb(s.used)}</b> of logs on the ${mb(s.total)} flash (${pct}% full).`; }
+    $("#usbInfo").innerHTML = `<b>${esc(i.name || "Unnamed quad")}</b> · ${esc(fw)} · ${esc(i.board || "")}<br>${fl}`; $("#usbInfo").hidden = false;
+    $("#usbStatus").textContent = s.supported && s.used ? "Reading over USB usually runs at 50–300 KB/s, so a full flash can take a few minutes." : "";
+    usbState("connected");
+  } catch (e) { await usbDisconnect(); $("#usbStatus").textContent = usbErr(e); usbState("idle"); }
+};
+$("#usbGet").onclick = async () => {
+  if (!U.conn || !U.sum) return; usbState("busy"); $("#usbProgW").hidden = false; $("#usbProg").style.width = "0";
+  U.abort = new AbortController(); const t0 = performance.now();
+  try {
+    const data = await U.conn.client.download(U.sum.used, { signal: U.abort.signal, onProgress: (f, bps, got) => {
+      $("#usbProg").style.width = (f * 100).toFixed(1) + "%"; const left = (U.sum.used - got) / Math.max(bps, 1);
+      $("#usbStatus").textContent = `${mb(got)} of ${mb(U.sum.used)} · ${Math.round(bps / 1024)} KB/s · ${left > 90 ? "about " + Math.round(left / 60) + " min" : Math.round(left) + " s"} left`;
+    } });
+    U.abort = null;
+    const d = new Date(), z = n => String(n).padStart(2, "0");
+    const name = `BTFL_${(U.info.name || "quad").replace(/[^\w-]+/g, "_")}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.BBL`;
+    if ($("#usbSave").checked) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+    $("#usbStatus").textContent = `Downloaded ${mb(data.length)} in ${Math.round((performance.now() - t0) / 1000)} s.`;
+    await usbDisconnect(); $("#usbDlg").close(); $("#usbInfo").hidden = true;
+    S.sample = false; await loadBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), name);
+  } catch (e) { U.abort = null; $("#usbStatus").textContent = usbErr(e); usbState(U.conn ? "connected" : "idle"); }
+};
+$("#usbErase").onclick = async () => {
+  if (!U.conn || !U.sum) return;
+  if (!confirm(`Erase all ${mb(U.sum.used)} of logs from the quad's flash? This can't be undone. Download them first if you want to keep them.`)) return;
+  usbState("busy"); $("#usbProgW").hidden = true;
+  try { await U.conn.client.erase(s => { $("#usbStatus").textContent = `Erasing… ${Math.round(s)} s (a full chip can take a minute or two)`; }); U.sum = await U.conn.client.summary(); $("#usbInfo").innerHTML = $("#usbInfo").innerHTML.replace(/<br>.*$/, `<br>Flash erased. ${mb(U.sum.total)} free.`); $("#usbStatus").textContent = "Done. The quad is ready to log again."; usbState("connected"); }
+  catch (e) { $("#usbStatus").textContent = usbErr(e); usbState(U.conn ? "connected" : "idle"); }
+};
+$("#usbMsc").onclick = async () => {
+  if (!U.conn) return;
+  if (!confirm("Restart the flight controller as a USB drive? It will disconnect here, then show up as a drive with the log files on it. Unplug and replug the quad afterwards to get it back to normal.")) return;
+  try { await U.conn.client.rebootMSC(); } catch (e) {}
+  await usbDisconnect(); usbState("idle"); $("#usbInfo").hidden = true;
+  $("#usbStatus").textContent = FCUSB.isAndroid ? "Restarting as a USB drive. Your phone should offer to open it in Files; then use Open log here and pick the BTFL file from the drive." : "Restarting as a USB drive. Open the new drive and pick the BTFL log with Open log.";
+};
 
 function showEmpty() { $("#empty").hidden = false; $("#report").hidden = true; }
 
