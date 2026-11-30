@@ -77,6 +77,12 @@ A holographic model of your quad replays the flight. Its attitude is rebuilt fro
 
 ![Flight trace](docs/images/trace.jpg)
 
+## Install it as an app
+
+- **Android / desktop Chrome or Edge:** open the site and tap **Install app** (top bar), or use the browser menu → *Install app* / *Add to Home screen*. It gets its own icon and works offline at the field.
+- **iPhone / iPad:** open the site in Safari → Share → *Add to Home Screen*.
+- **Android APK:** grab `PitBox-Tune-Lab.apk` from the [Android release](https://github.com/SonnysRage/pitbox-tune-lab/releases/tag/android). Android asks you to allow installs from your browser the first time.
+
 ## How to use it
 
 1. **Set up logging (once).** In Betaflight, set the blackbox rate to **2 kHz** and log the **unfiltered gyro**.

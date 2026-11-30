@@ -150,6 +150,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .prog{height:4px;background:rgba(255,255,255,.06);border-radius:2px;margin-top:12px;overflow:hidden}
 .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--roll),var(--yaw));box-shadow:var(--glow);transition:width .15s}
 .note{font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+#installBtn{background:none;color:var(--roll);box-shadow:none;outline:1px solid var(--roll);outline-offset:-1px}
 .pwchip{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid #ff2e97;border-radius:3px;color:#ff8cc6;font-weight:700;letter-spacing:.08em;text-shadow:0 0 8px #ff2e97;box-shadow:0 0 12px rgba(255,46,151,.45);animation:pwb .5s steps(2) infinite}
 @keyframes pwb{50%{opacity:.55}}
 .pwchip[hidden]{display:none}
@@ -239,8 +241,9 @@ details summary{cursor:pointer;color:var(--roll)}
   <div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="13" fill="none" stroke="#39ff88" stroke-width="1.5" opacity=".6"/><path class="pulse" d="M3 18 L8 18 L10 6 L13 22 L16 10 L18 18 L25 18" fill="none" stroke="#39ff88" stroke-width="2" stroke-linejoin="round"/></svg>PitBox Tune Lab <small>Blackbox analysis</small></div>
   <span class="meta" id="fileMeta"></span>
   <select id="flightSel" aria-label="Flight in this file" hidden></select>
+  <button class="sbtn" id="installBtn" hidden>Install app</button>
   <button class="sbtn" id="openBtn">Open log</button>
-  <input type="file" id="fileIn" accept=".bbl,.bfl,.txt,.BBL,.BFL,.TXT" hidden>
+  <input type="file" id="fileIn" hidden>
 </div></div>
 
 <main class="wrap" id="main">
@@ -537,9 +540,16 @@ $("#fbGo").addEventListener("click", async () => {
   const title = `Feedback: ${rate} · ${S.fl.fwString.split(" (")[0]}${userBuild().prop ? " · " + userBuild().prop + '"' : ""}`;
   let body = head + stats + "\n\n_Log: drag the zipped log file here to attach it (optional)._";
   if (encodeURIComponent(body).length > 7000) { try { await navigator.clipboard.writeText(stats); } catch (e) {} body = head + "_The stats were too long for the link and have been copied to your clipboard. Paste them here, then drag in the zipped log if you like._"; }
-  window.open(FB_REPO + "?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body), "_blank", "noopener");
+  const url = FB_REPO + "?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body);
+  if (window.Capacitor) location.href = url; else window.open(url, "_blank", "noopener");
   $("#fbDlg").close();
 });
+
+// ---------- Install as an app (Android / desktop Chrome) ----------
+let installEv = null;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; $("#installBtn").hidden = false; });
+addEventListener("appinstalled", () => { installEv = null; $("#installBtn").hidden = true; });
+$("#installBtn").addEventListener("click", async () => { if (!installEv) return; installEv.prompt(); try { await installEv.userChoice; } catch (e) {} installEv = null; $("#installBtn").hidden = true; });
 
 function showEmpty() { $("#empty").hidden = false; $("#report").hidden = true; }
 

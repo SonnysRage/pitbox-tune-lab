@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.sonnysrage.pitboxtunelab",
+  "appName": "PitBox Tune Lab",
+  "webDir": "www",
+  "backgroundColor": "#05060d",
+  "android": { "backgroundColor": "#05060d" }
+}

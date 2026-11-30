@@ -35,10 +35,13 @@ SOFTWARE.
 ```
 
 ## three.js — MIT
-Loaded at runtime from cdnjs. Copyright 2010–2021 three.js authors. https://github.com/mrdoob/three.js
+Bundled in `vendor/three.min.js` (the Claude-hosted copy loads it from cdnjs). Copyright 2010–2021 three.js authors. https://github.com/mrdoob/three.js
 
 ## Fonts — SIL Open Font License 1.1
-Orbitron, Chakra Petch and JetBrains Mono, loaded at runtime from Google Fonts.
+Orbitron, Chakra Petch and JetBrains Mono, bundled in `fonts/` (see `fonts/LICENSE.txt`).
+
+## Capacitor — MIT
+The Android app wraps the web app with Capacitor (https://capacitorjs.com), added at build time.
 
 ## Trademarks
 Betaflight and PIDtoolbox are named only to describe compatibility and comparison.

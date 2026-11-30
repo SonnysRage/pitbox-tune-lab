@@ -18,9 +18,14 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://sonnysrage.github.io/pitbox-tune-lab/docs/images/social-card.jpg">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PitBox Tune Lab","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (web browser)","url":"https://sonnysrage.github.io/pitbox-tune-lab/","description":"Free Betaflight blackbox log analyzer with step response, noise analysis and an automatic PID tuning advisor that writes a Betaflight CLI patch.","offers":{"@type":"Offer","price":"0","priceCurrency":"GBP"},"image":"https://sonnysrage.github.io/pitbox-tune-lab/docs/images/social-card.jpg"}</script>
-<link rel="icon" href="data:,">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800&family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tune Lab">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="fonts/fonts.css">
 <style>
 /* VOICE futuristic flight HUD: confident, kinetic, but every readout stays legible
    IDEA the FPV goggles OSD / a fighter HUD over a holographic tuning bay
@@ -164,6 +169,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .prog{height:4px;background:rgba(255,255,255,.06);border-radius:2px;margin-top:12px;overflow:hidden}
 .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--roll),var(--yaw));box-shadow:var(--glow);transition:width .15s}
 .note{font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+#installBtn{background:none;color:var(--roll);box-shadow:none;outline:1px solid var(--roll);outline-offset:-1px}
 .pwchip{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid #ff2e97;border-radius:3px;color:#ff8cc6;font-weight:700;letter-spacing:.08em;text-shadow:0 0 8px #ff2e97;box-shadow:0 0 12px rgba(255,46,151,.45);animation:pwb .5s steps(2) infinite}
 @keyframes pwb{50%{opacity:.55}}
 .pwchip[hidden]{display:none}
@@ -245,7 +252,7 @@ details summary{cursor:pointer;color:var(--roll)}
 @media (max-width:600px){.fig{height:280px}.dial{width:120px;height:120px}.dial .n{font-size:34px}.dial .l{bottom:22px}.score{min-width:72px}.strip select{max-width:100%;flex:1 1 100%}table{font-size:13px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="vendor/three.min.js"></script>
 </head>
 <body>
 <div class="bgfx" aria-hidden="true"><div class="stars"></div><div class="floor"></div><div class="scan"></div></div>
@@ -253,8 +260,9 @@ details summary{cursor:pointer;color:var(--roll)}
   <div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="13" fill="none" stroke="#39ff88" stroke-width="1.5" opacity=".6"/><path class="pulse" d="M3 18 L8 18 L10 6 L13 22 L16 10 L18 18 L25 18" fill="none" stroke="#39ff88" stroke-width="2" stroke-linejoin="round"/></svg>PitBox Tune Lab <small>Blackbox analysis</small></div>
   <span class="meta" id="fileMeta"></span>
   <select id="flightSel" aria-label="Flight in this file" hidden></select>
+  <button class="sbtn" id="installBtn" hidden>Install app</button>
   <button class="sbtn" id="openBtn">Open log</button>
-  <input type="file" id="fileIn" accept=".bbl,.bfl,.txt,.BBL,.BFL,.TXT" hidden>
+  <input type="file" id="fileIn" hidden>
 </div></div>
 
 <main class="wrap" id="main">
@@ -1982,9 +1990,16 @@ $("#fbGo").addEventListener("click", async () => {
   const title = `Feedback: ${rate} · ${S.fl.fwString.split(" (")[0]}${userBuild().prop ? " · " + userBuild().prop + '"' : ""}`;
   let body = head + stats + "\n\n_Log: drag the zipped log file here to attach it (optional)._";
   if (encodeURIComponent(body).length > 7000) { try { await navigator.clipboard.writeText(stats); } catch (e) {} body = head + "_The stats were too long for the link and have been copied to your clipboard. Paste them here, then drag in the zipped log if you like._"; }
-  window.open(FB_REPO + "?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body), "_blank", "noopener");
+  const url = FB_REPO + "?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body);
+  if (window.Capacitor) location.href = url; else window.open(url, "_blank", "noopener");
   $("#fbDlg").close();
 });
+
+// ---------- Install as an app (Android / desktop Chrome) ----------
+let installEv = null;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; $("#installBtn").hidden = false; });
+addEventListener("appinstalled", () => { installEv = null; $("#installBtn").hidden = true; });
+$("#installBtn").addEventListener("click", async () => { if (!installEv) return; installEv.prompt(); try { await installEv.userChoice; } catch (e) {} installEv = null; $("#installBtn").hidden = true; });
 
 function showEmpty() { $("#empty").hidden = false; $("#report").hidden = true; }
 
@@ -2351,5 +2366,6 @@ function renderSetup() {
 }
 }
 </script>
+<script>if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost") && !window.Capacitor) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
 </body>
 </html>
