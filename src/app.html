@@ -151,13 +151,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--roll),var(--yaw));box-shadow:var(--glow);transition:width .15s}
 .note{font-size:13px;color:var(--mute)}
 [hidden]{display:none!important}
-#usbBtn{background:none;color:var(--yaw);box-shadow:none;outline:1px solid var(--yaw);outline-offset:-1px}
-.usbinfo{background:var(--code);border:1px solid var(--line);border-radius:4px;padding:10px 12px;font-size:14px;margin-top:12px}
-.usbinfo b{color:#fff}
-.uprog{height:8px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-top:12px}
-.uprog i{display:block;height:100%;width:0;background:var(--yaw);box-shadow:0 0 10px var(--yaw)}
-.ucheck:not([hidden]){display:flex!important;align-items:center;gap:8px;margin:12px 0 0!important}
-.btn.danger:hover:not(:disabled){border-color:var(--bad);box-shadow:0 0 14px rgba(255,46,95,.45)}
 #installBtn{background:none;color:var(--roll);box-shadow:none;outline:1px solid var(--roll);outline-offset:-1px}
 .pwchip{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid #ff2e97;border-radius:3px;color:#ff8cc6;font-weight:700;letter-spacing:.08em;text-shadow:0 0 8px #ff2e97;box-shadow:0 0 12px rgba(255,46,151,.45);animation:pwb .5s steps(2) infinite}
 @keyframes pwb{50%{opacity:.55}}
@@ -249,7 +242,6 @@ details summary{cursor:pointer;color:var(--roll)}
   <span class="meta" id="fileMeta"></span>
   <select id="flightSel" aria-label="Flight in this file" hidden></select>
   <button class="sbtn" id="installBtn" hidden>Install app</button>
-  <button class="sbtn" id="usbBtn" hidden title="Download logs from the flight controller over USB">Read quad</button>
   <button class="sbtn" id="openBtn">Open log</button>
   <input type="file" id="fileIn" hidden>
 </div></div>
@@ -272,7 +264,6 @@ details summary{cursor:pointer;color:var(--roll)}
       <p>Open a <b>.bbl</b> or <b>.bfl</b> file straight from your flight controller. It's decoded and analysed in this browser — nothing is uploaded and no MATLAB Runtime is needed.</p>
       <button class="btn pri" id="openBtn2">Open log</button>
       <button class="btn" id="sampleBtn">Try a sample flight</button>
-      <button class="btn" id="usbBtn2" hidden>Read from quad (USB)</button>
       <p class="note" style="margin-top:18px"><b>Tuning advice is a guide, not a guarantee.</b> Change one thing per pack, check motor temperatures after each flight, take the props off for any bench testing, and fly at your own risk.</p>
       <p class="note">Best results: Betaflight 4.2 or newer, 2 kHz logging, unfiltered gyro logged, and a 60–90 s pack with flips, rolls and throttle chops.</p>
       <p class="err" id="loadErr"></p>
@@ -425,23 +416,6 @@ details summary{cursor:pointer;color:var(--roll)}
   <p class="note">Opens a public GitHub issue (free GitHub account needed). To include the log, drag it into the issue. GitHub won't take .bbl files directly, so zip it first. Issues are public, so don't attach a log with GPS data from near your home.</p>
   <div class="row"><button class="btn pri" id="fbGo">Open GitHub issue</button><button class="btn" id="fbCopy">Copy stats</button><button class="btn" id="fbCancel">Cancel</button><span class="note" id="fbNote"></span></div>
 </dialog>
-<dialog class="fb" id="usbDlg" aria-labelledby="usbTitle">
-  <h2 id="usbTitle">Read logs from your quad</h2>
-  <div id="usbIntro">
-    <p class="note" style="margin:0">Take the props off. Plug the quad into this device with its USB lead (on a phone, through a USB OTG adapter). No battery needed. Close Betaflight Configurator first if it's open.</p>
-  </div>
-  <div class="usbinfo" id="usbInfo" hidden></div>
-  <label class="ucheck" id="usbSaveRow" hidden><input type="checkbox" id="usbSave" checked> Also save the log file to this device</label>
-  <div class="uprog" id="usbProgW" hidden><i id="usbProg"></i></div>
-  <p class="note" id="usbStatus" aria-live="polite"></p>
-  <div class="row">
-    <button class="btn pri" id="usbConnect">Connect</button>
-    <button class="btn pri" id="usbGet" hidden>Download &amp; analyse</button>
-    <button class="btn" id="usbMsc" hidden>Open as USB drive</button>
-    <button class="btn danger" id="usbErase" hidden>Erase logs</button>
-    <button class="btn" id="usbClose">Close</button>
-  </div>
-</dialog>
 <div class="busy" id="busy"><div><svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="r1" cx="42" cy="42" r="38" fill="none" stroke="#39ff88" stroke-width="3" stroke-dasharray="60 180" stroke-linecap="round"/><circle class="r2" cx="42" cy="42" r="28" fill="none" stroke="#ff2e97" stroke-width="3" stroke-dasharray="40 136" stroke-linecap="round"/><circle cx="42" cy="42" r="4" fill="#38e1ff"/></svg><b id="busyT">Decoding log…</b><div class="prog"><i id="busyP"></i></div></div></div>
 
 <script>/*@@ENGINE@@*/</script>
@@ -576,81 +550,6 @@ let installEv = null;
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; $("#installBtn").hidden = false; });
 addEventListener("appinstalled", () => { installEv = null; $("#installBtn").hidden = true; });
 $("#installBtn").addEventListener("click", async () => { if (!installEv) return; installEv.prompt(); try { await installEv.userChoice; } catch (e) {} installEv = null; $("#installBtn").hidden = true; });
-
-// ---------- Read logs straight off the flight controller (USB / MSP) ----------
-const U = { conn: null, sum: null, info: null, abort: null };
-if (FCUSB.supported() || window.Capacitor) { $("#usbBtn").hidden = false; $("#usbBtn2").hidden = false; }
-const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
-function usbState(st) { // idle | connected | busy
-  $("#usbConnect").hidden = st !== "idle"; const c = st === "connected";
-  const fl = U.sum && U.sum.supported;
-  $("#usbGet").hidden = !(c && fl && U.sum.used > 0); $("#usbSaveRow").hidden = !(c && fl && U.sum.used > 0);
-  $("#usbErase").hidden = !(c && fl && U.sum.used > 0); $("#usbMsc").hidden = !c;
-  $("#usbClose").textContent = st === "busy" ? "Cancel" : "Close";
-}
-async function usbDisconnect() { if (U.conn) { try { await U.conn.client.close(); } catch (e) {} } U.conn = null; U.sum = null; }
-function usbErr(e) {
-  const m = e && e.message || String(e);
-  if (e && e.name === "NotFoundError") return FCUSB.isAndroid ? "No device picked. If the quad wasn't in the list, check the cable and OTG adapter (some phones need OTG switched on in Settings), and use a lead that carries data, not just charge." : "No device picked. If the list was empty, your computer can't see the flight controller as a serial (COM) port. Check it shows up in Betaflight Configurator; on Windows that usually means installing the STM32 VCP driver. A phone with Chrome and an OTG adapter doesn't need a driver.";
-  if (/claim|busy|access denied|Failed to open|in use|already open/i.test(m) || (e && (e.name === "NetworkError" || e.name === "InvalidStateError"))) return "The quad's USB port is busy. Click Disconnect in Betaflight (app.betaflight.com or Configurator) or close it, then try again. If that doesn't do it, unplug and replug the quad.";
-  if (/timeout/.test(m)) return "The quad didn't answer. Unplug it, wait a second, plug it back in and try again.";
-  return m;
-}
-function openUsb() {
-  if (!FCUSB.supported()) { $("#usbIntro").innerHTML = `<p class="note" style="margin:0">Reading logs over USB needs Chrome or Edge${window.Capacitor ? ", and isn't in the Android app yet. Open <b>sonnysrage.github.io/pitbox-tune-lab</b> in Chrome on this phone (you can install it from there too)" : ""}. Firefox and Safari can't talk to USB devices.</p>`; $("#usbConnect").hidden = true; }
-  $("#usbStatus").textContent = ""; $("#usbProgW").hidden = true; usbState(U.conn ? "connected" : "idle"); $("#usbDlg").showModal();
-}
-$("#usbBtn").onclick = $("#usbBtn2").onclick = openUsb;
-$("#usbClose").onclick = async () => { if (U.abort) { U.abort.abort(); return; } await usbDisconnect(); $("#usbInfo").hidden = true; $("#usbDlg").close(); };
-$("#usbDlg").addEventListener("cancel", e => { if (U.abort) e.preventDefault(); });
-$("#usbConnect").onclick = async () => {
-  $("#usbStatus").textContent = FCUSB.isAndroid ? "Pick your flight controller in the list…" : "Pick your flight controller in the list. On Windows it's usually called something like \"STM32 Virtual ComPort (COM5)\".";
-  try {
-    U.conn = await FCUSB.connect(); U.conn.transport.onClose = () => { U.conn = null; $("#usbStatus").textContent = "The quad was disconnected."; usbState("idle"); };
-    $("#usbStatus").textContent = "Talking to the flight controller…";
-    U.info = await U.conn.client.info(); U.sum = await U.conn.client.summary();
-    const i = U.info, s = U.sum;
-    const fw = i.variant === "BTFL" ? "Betaflight " + i.version : `${i.variant} ${i.version}`;
-    let fl;
-    if (!s.supported) fl = "No onboard flash found. If your board logs to an SD card, use <b>Open as USB drive</b> and open the log from the drive.";
-    else if (!s.used) fl = `Flash is empty (${mb(s.total)}). Fly a pack with blackbox on, then come back.`;
-    else { const pct = Math.round(s.used / s.total * 100); fl = `<b>${mb(s.used)}</b> of logs on the ${mb(s.total)} flash (${pct}% full).`; }
-    $("#usbInfo").innerHTML = `<b>${esc(i.name || "Unnamed quad")}</b> · ${esc(fw)} · ${esc(i.board || "")}<br>${fl}`; $("#usbInfo").hidden = false;
-    $("#usbStatus").textContent = s.supported && s.used ? "Reading over USB usually runs at 50–300 KB/s, so a full flash can take a few minutes." : "";
-    usbState("connected");
-  } catch (e) { await usbDisconnect(); $("#usbStatus").textContent = usbErr(e); usbState("idle"); }
-};
-$("#usbGet").onclick = async () => {
-  if (!U.conn || !U.sum) return; usbState("busy"); $("#usbProgW").hidden = false; $("#usbProg").style.width = "0";
-  U.abort = new AbortController(); const t0 = performance.now();
-  try {
-    const data = await U.conn.client.download(U.sum.used, { signal: U.abort.signal, onProgress: (f, bps, got) => {
-      $("#usbProg").style.width = (f * 100).toFixed(1) + "%"; const left = (U.sum.used - got) / Math.max(bps, 1);
-      $("#usbStatus").textContent = `${mb(got)} of ${mb(U.sum.used)} · ${Math.round(bps / 1024)} KB/s · ${left > 90 ? "about " + Math.round(left / 60) + " min" : Math.round(left) + " s"} left`;
-    } });
-    U.abort = null;
-    const d = new Date(), z = n => String(n).padStart(2, "0");
-    const name = `BTFL_${(U.info.name || "quad").replace(/[^\w-]+/g, "_")}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.BBL`;
-    if ($("#usbSave").checked) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
-    $("#usbStatus").textContent = `Downloaded ${mb(data.length)} in ${Math.round((performance.now() - t0) / 1000)} s.`;
-    await usbDisconnect(); $("#usbDlg").close(); $("#usbInfo").hidden = true;
-    S.sample = false; await loadBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), name);
-  } catch (e) { U.abort = null; $("#usbStatus").textContent = usbErr(e); usbState(U.conn ? "connected" : "idle"); }
-};
-$("#usbErase").onclick = async () => {
-  if (!U.conn || !U.sum) return;
-  if (!confirm(`Erase all ${mb(U.sum.used)} of logs from the quad's flash? This can't be undone. Download them first if you want to keep them.`)) return;
-  usbState("busy"); $("#usbProgW").hidden = true;
-  try { await U.conn.client.erase(s => { $("#usbStatus").textContent = `Erasing… ${Math.round(s)} s (a full chip can take a minute or two)`; }); U.sum = await U.conn.client.summary(); $("#usbInfo").innerHTML = $("#usbInfo").innerHTML.replace(/<br>.*$/, `<br>Flash erased. ${mb(U.sum.total)} free.`); $("#usbStatus").textContent = "Done. The quad is ready to log again."; usbState("connected"); }
-  catch (e) { $("#usbStatus").textContent = usbErr(e); usbState(U.conn ? "connected" : "idle"); }
-};
-$("#usbMsc").onclick = async () => {
-  if (!U.conn) return;
-  if (!confirm("Restart the flight controller as a USB drive? It will disconnect here, then show up as a drive with the log files on it. Unplug and replug the quad afterwards to get it back to normal.")) return;
-  try { await U.conn.client.rebootMSC(); } catch (e) {}
-  await usbDisconnect(); usbState("idle"); $("#usbInfo").hidden = true;
-  $("#usbStatus").textContent = FCUSB.isAndroid ? "Restarting as a USB drive. Your phone should offer to open it in Files; then use Open log here and pick the BTFL file from the drive." : "Restarting as a USB drive. Open the new drive and pick the BTFL log with Open log.";
-};
 
 function showEmpty() { $("#empty").hidden = false; $("#report").hidden = true; }
 
