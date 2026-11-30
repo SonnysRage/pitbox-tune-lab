@@ -133,13 +133,13 @@ const AN = (() => {
       simplified: num("simplified_pids_mode") || 0,
       sliders: {
         master: num("simplified_master_multiplier"), pi: num("simplified_pi_gain"), i: num("simplified_i_gain"), d: num("simplified_d_gain"),
-        dmax: num("simplified_dmax_gain") ?? num("simplified_d_max_gain"), ff: num("simplified_feedforward_gain"), pitchD: num("simplified_pitch_d_gain"), pitchPI: num("simplified_pitch_pi_gain"),
+        dmax: num("simplified_dmax_gain") ?? num("simplified_d_max_gain"), dmaxKey: raw["simplified_d_max_gain"] !== undefined ? "simplified_d_max_gain" : "simplified_dmax_gain", ff: num("simplified_feedforward_gain"), pitchD: num("simplified_pitch_d_gain"), pitchPI: num("simplified_pitch_pi_gain"),
         gyroFilter: num("simplified_gyro_filter"), gyroMult: num("simplified_gyro_filter_multiplier"), dtermFilter: num("simplified_dterm_filter"), dtermMult: num("simplified_dterm_filter_multiplier"),
       },
       dshotBidir: num("dshot_bidir"), rpmHarmonics: num("rpm_filter_harmonics") ?? num("gyro_rpm_notch_harmonics"),
       dynNotch: { min: num("dyn_notch_min_hz"), max: num("dyn_notch_max_hz"), count: num("dyn_notch_count"), q: num("dyn_notch_q") },
       dynIdle: num("dyn_idle_min_rpm"), tpaRate: num("tpa_rate"), tpaBreakpoint: num("tpa_breakpoint"),
-      itermRelaxCutoff: num("iterm_relax_cutoff"), debugMode: num("debug_mode"), thrustLinear: num("thrust_linear"),
+      itermRelaxCutoff: num("iterm_relax_cutoff"), dmaxGain: num("d_max_gain"), antiGravity: num("anti_gravity_gain"), rpmWeights: arr("rpm_filter_weights"), debugMode: num("debug_mode"), thrustLinear: num("thrust_linear"),
       gyroLpf: num("gyro_lpf1_static_hz") ?? num("gyro_lowpass_hz"), dtermLpf: num("dterm_lpf1_static_hz") ?? num("dterm_lowpass_hz"),
       looptime: num("looptime"), pidDenom: num("pid_process_denom") || 1, motorPoles: poles,
       ratesType: num("rates_type"), rates: arr("rates"), rcRates: arr("rc_rates"), rcExpo: arr("rc_expo"),
@@ -242,7 +242,10 @@ const AN = (() => {
     // spread (std) for confidence band
     const sd = new Float64Array(R); for (const i of use) for (let k = 0; k < R; k++) sd[k] += (resps[i][k] - avg[k]) ** 2 / use.length; for (let k = 0; k < R; k++) sd[k] = Math.sqrt(sd[k]);
     const tms = Array.from({ length: R }, (_, i) => i / fs * 1000);
-    return { t: tms, y: avg, sd, n: use.length, metrics: stepMetrics(avg, fs) };
+    // Split by move size (Volker): wiggles decide P/D balance, snaps decide D-max vs FF
+    const group = idx => { if (idx.length < 5) return null; const a = new Float64Array(R); for (const i of idx) for (let k = 0; k < R; k++) a[k] += resps[i][k] / idx.length; return { t: tms, y: a, n: idx.length, metrics: stepMetrics(a, fs) }; };
+    const byClass = { wiggle: group(good.filter(i => maxIn[i] < 200)), medium: group(good.filter(i => maxIn[i] >= 200 && maxIn[i] < 400)), snap: group(good.filter(i => maxIn[i] >= 400)) };
+    return { t: tms, y: avg, sd, n: use.length, metrics: stepMetrics(avg, fs), byClass };
   }
 
   function stepMetrics(y, fs) {
@@ -329,6 +332,58 @@ const AN = (() => {
     return out;
   }
 
+  // ---------- Build size from motor RPM (Volker) ----------
+  function hoverMotorHz(fl, s, e, hoverThr, peaks) {
+    if (fl.motorHz) {
+      const v = []; const step = Math.max(1, Math.floor((e - s) / 20000));
+      for (let i = s; i < e; i += step) if (Math.abs(fl.throttle[i] - hoverThr) < 6) { let m = 0; for (const h of fl.motorHz) m += h[i]; m /= fl.motorHz.length; if (m > 20) v.push(m); }
+      if (v.length > 50) return { hz: median(v), source: "eRPM" };
+    }
+    // fall back to a throttle-tracking motor-noise peak near hover
+    const p = peaks && peaks.find(x => x.type === "motor"); if (!p) return null;
+    const near = p.rows.filter(r => Math.abs(r.thr - hoverThr) < 10); if (!near.length) return null;
+    return { hz: median(near.map(r => r.f)), source: "gyro noise" };
+  }
+  function sizeClass(hz) {
+    if (hz == null) return null;
+    if (hz > 420) return { key: "tiny", label: "Whoop / 2–2.5\"" };
+    if (hz > 290) return { key: "small", label: "3–3.5\"" };
+    if (hz > 185) return { key: "five", label: "4–5\"" };
+    if (hz > 125) return { key: "six", label: "6–7\"" };
+    return { key: "big", label: "8\"+ / lifter" };
+  }
+  // ---------- Peak motor use in clean snap rolls/flips (Volker) ----------
+  function snapMotorUse(fl, s, e) {
+    const { fs, setpoint, motorPct, throttle } = fl; if (!motorPct.length) return null;
+    const win = Math.round(0.15 * fs); const peaks = [];
+    for (let i = s + win; i < e - win; i++) {
+      if (Math.max(Math.abs(setpoint[0][i]), Math.abs(setpoint[1][i])) < 400) continue;
+      let mx = 0, thr = 0; for (let k = i - win; k < i + win; k++) { thr = Math.max(thr, throttle[k]); for (const m of motorPct) if (m[k] > mx) mx = m[k]; }
+      if (thr < 70) peaks.push(mx); // exclude punch-outs
+      i += Math.round(0.5 * fs);
+    }
+    if (peaks.length < 4) return { events: peaks.length, median: null };
+    return { events: peaks.length, median: median(peaks), p90: pct(peaks, 0.9) };
+  }
+  // ---------- Motor harmonics for RPM filter weights (Volker) ----------
+  function rpmHarmonics(fl, hm, s, e) {
+    if (!fl.motorHz || !fl.gyroUnfilt) return null;
+    const tb = hm.tbins, out = []; const nyq = fl.fs / 2;
+    for (let b = 0; b < tb; b++) {
+      if (hm.cnt[b] < 6) continue; const lo = b / tb * 100, hi = (b + 1) / tb * 100;
+      const v = []; for (let i = s; i < e; i += 7) if (fl.throttle[i] >= lo && fl.throttle[i] < hi) { let m = 0; for (const h of fl.motorHz) m += h[i]; v.push(m / fl.motorHz.length); }
+      if (v.length < 20) continue; const F = median(v); if (F < 30 || 3 * F * 1.08 > nyq * 0.95) continue;
+      const row = hm.m[b]; const floor = median(row.subarray(Math.ceil(40 / hm.fstep)));
+      const amp = h => { let mx = 0; for (let k = Math.floor(h * F * 0.93 / hm.fstep); k <= Math.ceil(h * F * 1.07 / hm.fstep) && k < hm.fbins; k++) mx = Math.max(mx, row[k]); return mx / (floor + 1e-9); };
+      out.push({ w: hm.cnt[b], h1: amp(1), h2: amp(2), h3: amp(3) });
+    }
+    if (out.length < 3) return null;
+    const W = out.reduce((t, r) => t + r.w, 0), avg = k => out.reduce((t, r) => t + r[k] * r.w, 0) / W;
+    const h1 = avg("h1"), h2 = avg("h2"), h3 = avg("h3");
+    const blades = h3 > h2 * 1.25 ? 3 : h2 > h3 * 1.25 ? 2 : null;
+    return { h1, h2, h3, blades, bins: out.length };
+  }
+
   // ---------- Full analysis ----------
   function analyze(fl, range) {
     const [s, e] = range || fl.range; const fs = fl.fs; const res = { range: [s, e], fs, durationSec: (e - s) / fs };
@@ -372,6 +427,10 @@ const AN = (() => {
     res.iterm = ax.map(a => fl.pidI[a] ? mean(fl.pidI[a], s, e) : null);
     res.throttle = { mean: mean(fl.throttle, s, e), p95: pct(fl.throttle.subarray(s, e), 0.95), hoverEst: pct(fl.throttle.subarray(s, e), 0.35) };
     res.prop = propwash(fl, s, e);
+    const hov = hoverMotorHz(fl, s, e, res.throttle.hoverEst, res.peaks);
+    res.build = { hoverHz: hov ? hov.hz : null, hzSource: hov ? hov.source : null, size: sizeClass(hov && hov.hz) };
+    res.snapMotor = snapMotorUse(fl, s, e);
+    res.harmonics = rpmHarmonics(fl, res.heat.gyro[0], s, e);
     // high-throttle oscillation (TPA): low-mid band error at >70% vs <50%
     res.tpa = tpaCheck(fl, s, e);
     // stick activity

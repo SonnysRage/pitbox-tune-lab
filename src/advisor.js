@@ -47,6 +47,17 @@ const ADV = (() => {
 
     const conf = AX.map((_, a) => { const st = an.step[a]; if (!st) return "none"; const act = an.stickActivity[a]; return st.n >= 40 && act >= 150 ? "high" : st.n >= 20 && act >= 60 ? "medium" : "low"; });
     const multSnapshot = () => mult.map(m => ({ P: m.P, I: m.I, D: m.D, F: m.F }));
+    // step data split by move type: wiggles (<200°/s) for P/D balance, snaps (>400°/s) for D-max vs feedforward
+    const wig = a => { const b = an.step[a] && an.step[a].byClass && an.step[a].byClass.wiggle; return b && b.n >= 20 ? b : null; };
+    const snp = a => { const b = an.step[a] && an.step[a].byClass && an.step[a].byClass.snap; return b && b.n >= 10 ? b : null; };
+    // power class from 50% rise time on small moves (approximate)
+    const d50s = [0, 1].map(a => { const src = wig(a) || an.step[a]; return src && conf[a] !== "low" ? src.metrics.delay50 : null; }).filter(v => v != null);
+    const d50 = d50s.length && fl.fs >= 400 ? d50s.reduce((x, y) => x + y, 0) / d50s.length : null;
+    const power = d50 == null ? null : d50 <= 10 ? "punchy" : d50 >= 16 ? "lifter" : "normal";
+    // motor speed at hover from eRPM (only trusted source for filter targets)
+    const hoverHz = an.build && an.build.hzSource === "eRPM" ? an.build.hoverHz : null;
+    const fastProps = hoverHz != null && hoverHz > 290, slowProps = hoverHz != null && hoverHz < 150;
+    const ffCut = [false, false, false];
     for (const a of [0, 1, 2]) {
       const st = an.step[a]; if (!st) continue;
       const m = st.metrics, name = AX[a], yaw = a === 2;
@@ -63,7 +74,8 @@ const ADV = (() => {
         continue;
       }
 
-      if (m.bounce > 8 || (m.overshoot > osLimit * 1.6 && m.bounce > 4)) {
+      const bW = wig(a) ? wig(a).metrics.bounce : m.bounce;
+      if (bW > 8 || (m.overshoot > osLimit * 1.6 && bW > 4)) {
         // under-damped
         const sev = m.bounce > 18 || m.overshoot > osLimit * 3 ? "high" : "medium";
         if (!dNoisy(a)) {
@@ -74,9 +86,10 @@ const ADV = (() => {
           add({ severity: sev, area: "PID", axis: a, title: noiseKnown ? `${cap(name)} bounces, but D-term is already noisy` : `${cap(name)} bounces — lowering P (safest with this log)`, detail: ev + noD(a), actions: [`Lower ${name} P by about 10% instead of raising D.`, "Recheck after fixing the noise issues below — you may get room for more D."] });
         }
       } else if (m.overshoot > osLimit && ffOn) {
-        const strongFF = m.overshoot > osLimit * 2;
-        if (strongFF) { mult[a].F *= 0.85; mult[a].why.F.push("smooth overshoot"); }
-        add({ severity: strongFF ? "medium" : "low", area: "PID", axis: a, title: `${cap(name)} overshoots cleanly (feedforward-driven)`, detail: ev + " The overshoot decays smoothly with little bounce, which points at feedforward rather than a P/D imbalance.", actions: [strongFF ? `Lower ${name} feedforward by about 15% for a crisper stop.` : `Optional: lower ${name} feedforward ~10% if you want a crisper stop. Many pilots like a little overshoot for a snappy feel, so this isn't in the patch.`] });
+        const strongFF = m.overshoot > osLimit * 2, punchyCut = !strongFF && power === "punchy";
+        if (strongFF) { mult[a].F *= 0.85; mult[a].why.F.push("smooth overshoot"); ffCut[a] = true; }
+        else if (punchyCut) { mult[a].F *= 0.9; mult[a].why.F.push("punchy build overshoot"); ffCut[a] = true; }
+        add({ severity: strongFF ? "medium" : "low", area: "PID", axis: a, ffFinding: true, title: `${cap(name)} overshoots cleanly (feedforward-driven)`, detail: ev + " The overshoot decays smoothly with little bounce, which points at feedforward rather than a P/D imbalance." + (punchyCut ? ` This quad responds fast (about ${f0(d50)} ms to 50%), and on punchy builds overshoot is best handled with less feedforward rather than more P.` : ""), actions: [strongFF ? `Lower ${name} feedforward by about 15% for a crisper stop.` : punchyCut ? `Lower ${name} feedforward by about 10%.` : `Optional: lower ${name} feedforward ~10% if you want a crisper stop. Many pilots like a little overshoot for a snappy feel, so this isn't in the patch.`] });
       } else if (m.overshoot > osLimit) {
         if (!dNoisy(a)) { mult[a].D *= 1.1; mult[a].why.D.push("overshoot"); }
         else { mult[a].P *= 0.92; mult[a].why.P.push("overshoot with noisy D"); }
@@ -102,6 +115,26 @@ const ADV = (() => {
       }
     }
 
+    // ---------- Snap moves (>400°/s): D-max vs feedforward ----------
+    const dmaxWant = [];
+    for (const a of [0, 1]) {
+      const sn = snp(a), st = an.step[a]; if (!sn || !st || conf[a] === "low") continue;
+      const s2 = sn.metrics, name = AX[a], osLimit = ffOn ? 18 : 12;
+      const settlesFast = s2.settleMs != null && s2.settleMs < 80 && s2.bounce < 8;
+      const ffF = findings.find(f => f.ffFinding && f.axis === a);
+      if (ffF && ffCut[a] && settlesFast && s2.overshoot <= osLimit * 1.5) {
+        mult[a].F = 1; mult[a].why.F = []; ffCut[a] = false; ffF.severity = "low";
+        ffF.detail += ` In the ${sn.n} snap moves it peaks ${f0(s2.overshoot)}% over and settles in ${f0(s2.settleMs)} ms with no real bounce, so that overshoot is harmless.`;
+        ffF.actions = [`Optional: lower ${name} feedforward ~10% for a crisper stop on small moves. Left out of the patch because snaps settle cleanly.`];
+      }
+      const wB = wig(a) ? wig(a).metrics.bounce : st.metrics.bounce;
+      if (s2.bounce > 12 && wB <= 8) {
+        const ok = !dNoisy(a); if (ok) dmaxWant.push(a);
+        add({ severity: "low", area: "PID", axis: a, title: `${cap(name)} bounces after snaps, but small moves are fine`, detail: `Small stick moves settle cleanly (bounce-back ${f0(wB)}%), but the ${sn.n} snap moves above 400°/s bounce back ${f0(s2.bounce)}%. That points at D-max (dynamic damping) running out on big moves, not base D.`, actions: [ok ? "Raise D-max / the dynamic damping slider by about 10%." : "More D-max would help, but this log doesn't show enough noise headroom to add D safely. Sort the noise (or log at 2 kHz with unfiltered gyro) first."] });
+      }
+      if (s2.steady > 1.12 && s2.wobble > 6) add({ severity: "low", area: "PID", axis: a, title: `${cap(name)} I-term winds up in snaps`, detail: `After snap moves the rate keeps going past target (settles at ${s2.steady.toFixed(2)}, slow wobble ${f1(s2.wobble)}). That's I-term windup.`, actions: [cfg.itermRelaxCutoff != null ? `Lower iterm_relax_cutoff a little (now ${cfg.itermRelaxCutoff}), e.g. to ${Math.max(5, cfg.itermRelaxCutoff - 5)}.` : "Make sure iterm_relax is on (RP) with a cutoff around 10–15."] });
+    }
+
     // roll vs pitch balance
     if (an.step[0] && an.step[1]) {
       const r = an.step[0].metrics, p = an.step[1].metrics;
@@ -122,9 +155,13 @@ const ADV = (() => {
 
     if (worstG > 4 || worstD > 11) {
       add({ severity: "high", area: "Noise", title: "Filtered gyro / D-term is noisy — motors will run hot", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS above 80 Hz, D-term noise ${f1(worstD)}. Healthy is under ~2°/s and ~6.`, actions: ["Check for bent props, loose motor screws, a loose stack or a flapping antenna/strap first. Filters can't fix mechanical problems.", simpFilters ? "Then lower the gyro and D-term filter sliders by ~20% (more filtering)." : "Then lower gyro_lpf1 / dterm_lpf1 cutoffs by ~20%.", "Feel the motors after a 30 s hover. If they're hot, land and fix noise before flying hard."] });
-      if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * 0.8), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * 0.8), 10, 200)}`); }
+      // fast-spinning small props put noise higher up, so they need less extra filtering than big slow props
+      const k = fastProps ? 0.9 : 0.8;
+      if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * k), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * k), 10, 200)}`); }
     } else if (worstG > 2.2 || worstD > 7) {
-      add({ severity: "medium", area: "Noise", title: "Noise is a bit elevated", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS, D-term ${f1(worstD)}.`, actions: ["Inspect props and motor bells. A small filter increase (slider -10%) will cool things down if the hardware is fine."] });
+      const trim = slowProps && simpFilters && (sl.gyroMult || 100) > 100;
+      add({ severity: "medium", area: "Noise", title: "Noise is a bit elevated", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS, D-term ${f1(worstD)}.` + (trim ? ` The props spin slowly (about ${f0(hoverHz)} Hz at hover), so their noise sits low in the spectrum where a filter slider above 100 lets it through.` : ""), actions: [trim ? "Bring the filter sliders back toward 100 (included below), and inspect props and motor bells." : "Inspect props and motor bells. A small filter increase (slider -10%) will cool things down if the hardware is fine."] });
+      if (trim) { filterCli.push(`set simplified_gyro_filter_multiplier = ${Math.max(100, r5(sl.gyroMult * 0.9))}`); if (sl.dtermMult != null && sl.dtermMult > 100) filterCli.push(`set simplified_dterm_filter_multiplier = ${Math.max(100, r5(sl.dtermMult * 0.9))}`); }
     }
 
     if (motorPeak && !rpmOn && fl.isBF) {
@@ -132,6 +169,13 @@ const ADV = (() => {
       add({ severity: "high", area: "Filters", title: "Motor noise tracks throttle, but the RPM filter is off", detail: `The main noise peak moves with throttle (correlation ${f1(p.corr)}, ~${f0(p.meanF)} Hz average). That's motor noise, and the RPM filter removes it with almost no delay.`, actions: ["Enable bidirectional DShot and the RPM filter (needs BLHeli_32, Bluejay or AM32 ESCs).", "Check motor_poles matches your motors (usually 14 for 22xx–28xx)."], cli: fw.ge43 ? ["# WARNING: only if your ESCs support bidirectional DShot", "# WARNING: (BLHeli_32, Bluejay or AM32). If not, the quad", "# WARNING: won't arm - undo with: set dshot_bidir = OFF", "set dshot_bidir = ON", "set rpm_filter_harmonics = 3", `set motor_poles = ${cfg.motorPoles || 14}`] : ["# WARNING: only if your ESCs support bidirectional DShot", "# WARNING: (BLHeli_32, Bluejay or AM32). If not, the quad", "# WARNING: won't arm - undo with: set dshot_bidir = OFF", "set dshot_bidir = ON", "set gyro_rpm_notch_harmonics = 3", `set motor_poles = ${cfg.motorPoles || 14}`] });
     } else if (motorPeak && rpmOn && worstU != null && worstU > 15) {
       add({ severity: "medium", area: "Filters", title: "Strong motor noise despite the RPM filter", detail: `Unfiltered gyro noise ${f1(worstU)}°/s RMS, peak tracking throttle at ~${f0(pk[0].meanF)} Hz.`, actions: ["Likely a damaged prop, bent motor shaft or worn bearing. Spin each motor by hand and swap props.", "Confirm motor_poles is correct — a wrong value makes the RPM filter miss its target."] });
+    }
+
+    // RPM filter harmonic weights (advice only: blade count can't be read reliably from a log)
+    const wts = cfg.rpmWeights;
+    if (rpmOn && wts && wts.length === 3 && wts.every(w => w === 100) && noiseKnown && worstG <= 2 && (worstU == null || worstU < 15) && !(motorPeak && worstU != null && worstU > 10)) {
+      const h = an.harmonics; const hint = h && h.blades ? ` The log hints at ${h.blades}-blade props (strongest motor harmonic is the ${h.blades === 3 ? "3rd" : "2nd"}), but that guess is unreliable, so go by what's actually on the quad.` : "";
+      add({ severity: "low", area: "Filters", title: "Free latency: weight the RPM filter harmonics", detail: `The RPM filter is running all three harmonics at full strength (rpm_filter_weights = 100,100,100). On a clean quad you can relax the harmonics your props don't excite and win back a little filter delay.` + hint, actions: ["Tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,30,80 (tri) or 100,80,0 (two-blade) instead.", "Not in the patch: pick the line that matches your props, paste it, then check motor temps after a hover."] });
     }
 
     if (fixedPk) {
@@ -143,9 +187,11 @@ const ADV = (() => {
     // filter latency opportunity
     if (an.filterDelay && worstG < 1.2 && worstD < 5 && (worstU == null || worstU < 10)) {
       const fd = Math.max(an.filterDelay[0], an.filterDelay[1]);
-      if (fd > 1.8) {
+      const room = !slowProps || (sl.gyroMult || 100) < 100; // big slow props: don't push filtering below default
+      if (fd > (fastProps ? 1.3 : 1.8) && room) {
         add({ severity: "low", area: "Filters", title: "Clean quad — you can filter less for a sharper feel", detail: `Gyro filtering adds ~${fd.toFixed(1)} ms of delay, but the filtered signal is very clean (${f1(worstG)}°/s). There's headroom to cut filtering.`, actions: [simpFilters ? "Raise the gyro filter slider ~10% and the D-term slider ~5%, then check motor temps." : "Raise gyro_lpf1_static_hz ~10%, then check motor temps.", "Raise in small steps. Stop if motors come down warm or you hear a high-pitched whine."] });
-        if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * 1.1), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * 1.05), 10, 200)}`); }
+        const capHi = v => slowProps ? Math.min(v, 100) : v;
+        if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${capHi(clamp(r5((sl.gyroMult || 100) * 1.1), 10, 200))}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${capHi(clamp(r5((sl.dtermMult || 100) * 1.05), 10, 200))}`); }
       }
     }
 
@@ -196,10 +242,52 @@ const ADV = (() => {
       const lim = b * 1.3 / cur; if (mult[a][k] > lim) { mult[a][k] = Math.max(1, lim); capped = true; }
     }
     if (capped) add({ severity: "medium", area: "Safety", title: "Safety limit reached — some increases were held back", detail: "Your gains are now 30% or more above the first tune Tune Lab saw for this quad. Pushing further usually means a mechanical problem (props, motors, soft mounting) rather than a tuning one.", actions: ["Inspect the hardware before raising gains further.", "If you've deliberately retuned from scratch, use 'Reset safety baseline' on the What to change tab."] });
+    // ---------- Build-class rules (approximate) ----------
+    const extraCli = [];
+    const pidOnly = mult.every(m => ["P", "I", "D", "F"].every(k => Math.abs(m[k] - 1) < 0.04));
+    const slidersOn = cfg.simplified > 0 && sl.master != null;
+    // lifters / cruisers: D-max is the friend; fold a roll/pitch D raise into D-max where the slider exists
+    if (!hwProblem && noiseKnown) {
+      if (power === "lifter" && slidersOn && sl.dmax != null && (mult[0].D > 1.04 || mult[1].D > 1.04) && !(mult[0].D < 0.96 || mult[1].D < 0.96)) {
+        mult[0].D = 1; mult[1].D = 1; if (!dmaxWant.length) dmaxWant.push(0);
+        for (const f of findings) if (f.actions.some(x => /Raise .*\bD\b/.test(x))) f.actions.push("This quad responds slowly (lifter/cruiser class), so the patch raises D-max (dynamic damping) instead of base D: you get the damping on big moves without the extra motor heat in cruise.");
+      }
+      if (dmaxWant.length) {
+        if (slidersOn && sl.dmax != null) extraCli.push(`set ${sl.dmaxKey} = ${clamp(r5(sl.dmax * 1.1), 0, 200)}`);
+        else if (cfg.dmaxGain != null && cfg.simplified === 0) extraCli.push(`set d_max_gain = ${clamp(cfg.dmaxGain + 5, 0, 100)}`);
+      }
+    }
+    if (power === "lifter") {
+      const iSym = [0, 1].some(a => an.step[a] && conf[a] !== "low" && (an.step[a].metrics.steady < 0.92 || an.step[a].metrics.wobble > 6)) || (an.iterm[1] != null && Math.abs(an.iterm[1]) > 15);
+      if (iSym) add({ severity: "low", area: "PID", title: "Slow-responding build: give the I-term some attention", detail: `This quad takes about ${f0(d50)} ms to reach 50% of a small stick move, which is lifter / cruiser territory. These builds lean on I-term to hold attitude, and on anti-gravity through throttle changes.`, actions: [cfg.itermRelaxCutoff != null && cfg.itermRelaxCutoff > 10 ? `Try iterm_relax_cutoff = 10 (now ${cfg.itermRelaxCutoff}); heavier quads usually want 7–10.` : "Keep iterm_relax_cutoff around 7–10.", cfg.antiGravity != null ? `If it dips or drifts on throttle changes, raise anti_gravity_gain a step (now ${cfg.antiGravity}).` : "If it dips or drifts on throttle changes, raise anti-gravity a step.", "Not in the patch: change one at a time and compare logs."] });
+    }
+    // master multiplier from peak motor use in clean snap moves (target 65–85%)
+    const smu = an.snapMotor; let mm = null;
+    if (smu && smu.median != null && smu.events >= 6 && (conf[0] === "high" || conf[1] === "high")) {
+      const sat = an.motors.satPct > 3;
+      if (smu.median > 85) {
+        const inPatch = pidOnly && sat;
+        if (inPatch) mm = 0.95;
+        add({ severity: "low", area: "PID", title: "Motors run out of headroom in snap moves", detail: `Across ${smu.events} snap rolls and flips (throttle under 70%), the busiest motor peaked at ${f0(smu.median)}% (median). Around 65–85% leaves the PID loop room to correct.`, actions: [inPatch ? "Lower the master multiplier by 5% (in the patch)." : "Optional: lower the master multiplier ~5%. Left out of the patch" + (sat ? " because other PID changes come first — revisit after those." : " because the motors don't saturate much overall.")] });
+      } else if (smu.median < 65) {
+        let baseOk = true; const b = opts.baseline;
+        if (b) for (const a of [0, 1, 2]) for (const k of ["P", "D"]) { const bb = b[a] && b[a][k], cur = cfg.pids[a][k]; if (bb && cur && cur * 1.05 > bb * 1.3) baseOk = false; }
+        const inPatch = pidOnly && noiseKnown && !hwProblem && baseOk;
+        if (inPatch) mm = 1.05;
+        add({ severity: "low", area: "PID", title: "Lots of motor headroom left in snap moves", detail: `Across ${smu.events} snap rolls and flips, the busiest motor only peaked at ${f0(smu.median)}% (median). Under ~65% means the tune can usually take more overall gain.`, actions: [inPatch ? "Raise the master multiplier by 5% (in the patch). Check motor temps after the next pack." : hwProblem ? "On hold: fix the hardware first." : !noiseKnown ? "Not in the patch: this log can't show high-frequency noise. Re-log at 2 kHz with unfiltered gyro first." : "Optional: raise the master multiplier ~5% once the other changes are flown."] });
+      }
+    }
+    if (mm != null && !slidersOn) for (const m of mult) for (const k of ["P", "I", "D", "F"]) m[k] *= mm;
+
     if (!noiseKnown) dq.push({ level: "warn", text: "Safety: this log can't show high-frequency noise, so Tune Lab won't suggest adding D or reducing filtering from it. Log at 2 kHz with unfiltered gyro to unlock those suggestions." });
 
     // ---------- Build CLI ----------
     const pidCli = buildPidCli(fl, mult, fw, conf);
+    if (mm != null && slidersOn) {
+      const nv = clamp(r5(sl.master * mm), 10, 200);
+      if (nv !== sl.master) { pidCli.lines.push(`set simplified_master_multiplier = ${nv}`); pidCli.needsApply = true; const r = nv / sl.master; for (const row of pidCli.table) for (const k of ["P", "I", "D", "F", "Dmin", "Dmax"]) if (row.next[k] != null) row.next[k] = Math.round(row.next[k] * r); }
+    }
+    if (extraCli.some(l => l.includes("simplified_"))) pidCli.needsApply = true;
 
     // ---------- Scores ----------
     const trackScore = stepScores.length ? stepScores.reduce((x, y) => x + y, 0) / stepScores.length : null;
@@ -217,12 +305,13 @@ const ADV = (() => {
     const allCli = [];
     const dqCli = dq.flatMap(d => d.cli || []);
     const findingCli = findings.flatMap(f => f.cli || []);
-    const merged = [...new Set([...pidCli.lines, ...filterCli, ...findingCli])];
+    const merged = [...new Set([...pidCli.lines, ...extraCli, ...filterCli, ...findingCli])];
     if (merged.length) { allCli.push(...merged); if (pidCli.needsApply) allCli.push("simplified_tuning apply"); }
     const logCli = [...new Set(dqCli)];
 
     return {
       fw, scores: { overall, tracking: trackScore, noise: noiseScore, propwash: propScore, motors: motorScore },
+      build: { hoverHz: an.build ? an.build.hoverHz : null, hzSource: an.build ? an.build.hzSource : null, size: an.build ? an.build.size : null, d50, power, snapMotor: smu || null, masterStep: mm },
       findings, dataQuality: dq, mult, confidence: conf, noiseKnown, capped, hwProblem, pidTable: pidCli.table, cli: allCli, logCli, pidMode: pidCli.mode,
     };
   }

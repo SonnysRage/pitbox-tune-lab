@@ -44,6 +44,16 @@ The advisor is careful about conflicts. If your D-term is already noisy it will 
 - **TPA** — oscillation that grows at high throttle
 - **Your logging setup** — log rate too low, unfiltered gyro missing, not enough stick input, corrupt frames
 
+**It sizes the advice to your quad.** From the log it estimates (roughly) what kind of build you fly and adjusts:
+
+- **Prop speed** from RPM telemetry at hover. Fast-spinning small props get lighter filter changes; big slow props aren't pushed past the default filter slider.
+- **Power class** from how fast the quad reaches 50% of a small stick move. Punchy builds handle overshoot with less feedforward; slow lifters and cruisers get D-max (dynamic damping) instead of base D, plus I-term / anti-gravity hints.
+- **Small moves vs snaps.** Step response is split by stick rate: small moves (under 200°/s) judge P/D balance, snaps (over 400°/s) judge D-max and feedforward, and allow a bit more overshoot as long as it settles fast.
+- **Master multiplier** from peak motor use in clean snap rolls and flips (aim for 65–85%).
+- **RPM filter weights** suggestions for two- and three-blade props on clean quads (advice only, never in the patch).
+
+Thanks to Volker for these ideas.
+
 ## 3D flight replay
 
 <img src="docs/images/replay.gif" alt="Holographic 3D replay of a flight" width="560">

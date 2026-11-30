@@ -328,6 +328,7 @@ details summary{cursor:pointer;color:var(--roll)}
           <p class="note" id="cliNote" style="margin:8px 2px 6px"></p>
           <p class="note" style="margin:0 2px 18px">Advice is a guide only and you fly at your own risk. Increases are capped at 10% per pack and 30% above this quad's first analysed tune. <button class="linkbtn" id="resetBase">Reset safety baseline</button></p>
           <div id="pidTableWrap" class="scroll"></div>
+          <div id="buildBox" style="margin-top:18px"></div>
           <div id="dq" style="margin-top:18px"></div>
         </div>
       </div>
@@ -337,6 +338,11 @@ details summary{cursor:pointer;color:var(--roll)}
       <div class="row"><button class="btn" id="pinBtn">Pin this flight for comparison</button><button class="btn" id="unpinBtn" disabled>Clear pinned</button><span class="note" id="pinNote">Pin a flight, change your tune, then load the next log to compare the curves.</span></div>
       <div class="grid3" id="stepAxes"></div>
       <div class="scroll" style="margin-top:20px"><table id="stepTable"></table></div>
+      <h3 style="margin-top:28px">Small moves vs snaps</h3>
+      <p class="sub">The same stick moves split by size. Small moves (under 200°/s) show the P/D balance. Snaps (over 400°/s) show whether D-max and feedforward cope with big inputs. A bit more overshoot on snaps is fine if it settles fast.</p>
+      <div class="grid3" id="stepClassAxes"></div>
+      <div class="legend" id="stepClassLeg"></div>
+      <div class="scroll" style="margin-top:14px"><table id="stepClassTable"></table></div>
     </div>
 
     <div class="pane" id="p-nz">
@@ -866,13 +872,13 @@ const AN = (() => {
       simplified: num("simplified_pids_mode") || 0,
       sliders: {
         master: num("simplified_master_multiplier"), pi: num("simplified_pi_gain"), i: num("simplified_i_gain"), d: num("simplified_d_gain"),
-        dmax: num("simplified_dmax_gain") ?? num("simplified_d_max_gain"), ff: num("simplified_feedforward_gain"), pitchD: num("simplified_pitch_d_gain"), pitchPI: num("simplified_pitch_pi_gain"),
+        dmax: num("simplified_dmax_gain") ?? num("simplified_d_max_gain"), dmaxKey: raw["simplified_d_max_gain"] !== undefined ? "simplified_d_max_gain" : "simplified_dmax_gain", ff: num("simplified_feedforward_gain"), pitchD: num("simplified_pitch_d_gain"), pitchPI: num("simplified_pitch_pi_gain"),
         gyroFilter: num("simplified_gyro_filter"), gyroMult: num("simplified_gyro_filter_multiplier"), dtermFilter: num("simplified_dterm_filter"), dtermMult: num("simplified_dterm_filter_multiplier"),
       },
       dshotBidir: num("dshot_bidir"), rpmHarmonics: num("rpm_filter_harmonics") ?? num("gyro_rpm_notch_harmonics"),
       dynNotch: { min: num("dyn_notch_min_hz"), max: num("dyn_notch_max_hz"), count: num("dyn_notch_count"), q: num("dyn_notch_q") },
       dynIdle: num("dyn_idle_min_rpm"), tpaRate: num("tpa_rate"), tpaBreakpoint: num("tpa_breakpoint"),
-      itermRelaxCutoff: num("iterm_relax_cutoff"), debugMode: num("debug_mode"), thrustLinear: num("thrust_linear"),
+      itermRelaxCutoff: num("iterm_relax_cutoff"), dmaxGain: num("d_max_gain"), antiGravity: num("anti_gravity_gain"), rpmWeights: arr("rpm_filter_weights"), debugMode: num("debug_mode"), thrustLinear: num("thrust_linear"),
       gyroLpf: num("gyro_lpf1_static_hz") ?? num("gyro_lowpass_hz"), dtermLpf: num("dterm_lpf1_static_hz") ?? num("dterm_lowpass_hz"),
       looptime: num("looptime"), pidDenom: num("pid_process_denom") || 1, motorPoles: poles,
       ratesType: num("rates_type"), rates: arr("rates"), rcRates: arr("rc_rates"), rcExpo: arr("rc_expo"),
@@ -975,7 +981,10 @@ const AN = (() => {
     // spread (std) for confidence band
     const sd = new Float64Array(R); for (const i of use) for (let k = 0; k < R; k++) sd[k] += (resps[i][k] - avg[k]) ** 2 / use.length; for (let k = 0; k < R; k++) sd[k] = Math.sqrt(sd[k]);
     const tms = Array.from({ length: R }, (_, i) => i / fs * 1000);
-    return { t: tms, y: avg, sd, n: use.length, metrics: stepMetrics(avg, fs) };
+    // Split by move size (Volker): wiggles decide P/D balance, snaps decide D-max vs FF
+    const group = idx => { if (idx.length < 5) return null; const a = new Float64Array(R); for (const i of idx) for (let k = 0; k < R; k++) a[k] += resps[i][k] / idx.length; return { t: tms, y: a, n: idx.length, metrics: stepMetrics(a, fs) }; };
+    const byClass = { wiggle: group(good.filter(i => maxIn[i] < 200)), medium: group(good.filter(i => maxIn[i] >= 200 && maxIn[i] < 400)), snap: group(good.filter(i => maxIn[i] >= 400)) };
+    return { t: tms, y: avg, sd, n: use.length, metrics: stepMetrics(avg, fs), byClass };
   }
 
   function stepMetrics(y, fs) {
@@ -1062,6 +1071,58 @@ const AN = (() => {
     return out;
   }
 
+  // ---------- Build size from motor RPM (Volker) ----------
+  function hoverMotorHz(fl, s, e, hoverThr, peaks) {
+    if (fl.motorHz) {
+      const v = []; const step = Math.max(1, Math.floor((e - s) / 20000));
+      for (let i = s; i < e; i += step) if (Math.abs(fl.throttle[i] - hoverThr) < 6) { let m = 0; for (const h of fl.motorHz) m += h[i]; m /= fl.motorHz.length; if (m > 20) v.push(m); }
+      if (v.length > 50) return { hz: median(v), source: "eRPM" };
+    }
+    // fall back to a throttle-tracking motor-noise peak near hover
+    const p = peaks && peaks.find(x => x.type === "motor"); if (!p) return null;
+    const near = p.rows.filter(r => Math.abs(r.thr - hoverThr) < 10); if (!near.length) return null;
+    return { hz: median(near.map(r => r.f)), source: "gyro noise" };
+  }
+  function sizeClass(hz) {
+    if (hz == null) return null;
+    if (hz > 420) return { key: "tiny", label: "Whoop / 2–2.5\"" };
+    if (hz > 290) return { key: "small", label: "3–3.5\"" };
+    if (hz > 185) return { key: "five", label: "4–5\"" };
+    if (hz > 125) return { key: "six", label: "6–7\"" };
+    return { key: "big", label: "8\"+ / lifter" };
+  }
+  // ---------- Peak motor use in clean snap rolls/flips (Volker) ----------
+  function snapMotorUse(fl, s, e) {
+    const { fs, setpoint, motorPct, throttle } = fl; if (!motorPct.length) return null;
+    const win = Math.round(0.15 * fs); const peaks = [];
+    for (let i = s + win; i < e - win; i++) {
+      if (Math.max(Math.abs(setpoint[0][i]), Math.abs(setpoint[1][i])) < 400) continue;
+      let mx = 0, thr = 0; for (let k = i - win; k < i + win; k++) { thr = Math.max(thr, throttle[k]); for (const m of motorPct) if (m[k] > mx) mx = m[k]; }
+      if (thr < 70) peaks.push(mx); // exclude punch-outs
+      i += Math.round(0.5 * fs);
+    }
+    if (peaks.length < 4) return { events: peaks.length, median: null };
+    return { events: peaks.length, median: median(peaks), p90: pct(peaks, 0.9) };
+  }
+  // ---------- Motor harmonics for RPM filter weights (Volker) ----------
+  function rpmHarmonics(fl, hm, s, e) {
+    if (!fl.motorHz || !fl.gyroUnfilt) return null;
+    const tb = hm.tbins, out = []; const nyq = fl.fs / 2;
+    for (let b = 0; b < tb; b++) {
+      if (hm.cnt[b] < 6) continue; const lo = b / tb * 100, hi = (b + 1) / tb * 100;
+      const v = []; for (let i = s; i < e; i += 7) if (fl.throttle[i] >= lo && fl.throttle[i] < hi) { let m = 0; for (const h of fl.motorHz) m += h[i]; v.push(m / fl.motorHz.length); }
+      if (v.length < 20) continue; const F = median(v); if (F < 30 || 3 * F * 1.08 > nyq * 0.95) continue;
+      const row = hm.m[b]; const floor = median(row.subarray(Math.ceil(40 / hm.fstep)));
+      const amp = h => { let mx = 0; for (let k = Math.floor(h * F * 0.93 / hm.fstep); k <= Math.ceil(h * F * 1.07 / hm.fstep) && k < hm.fbins; k++) mx = Math.max(mx, row[k]); return mx / (floor + 1e-9); };
+      out.push({ w: hm.cnt[b], h1: amp(1), h2: amp(2), h3: amp(3) });
+    }
+    if (out.length < 3) return null;
+    const W = out.reduce((t, r) => t + r.w, 0), avg = k => out.reduce((t, r) => t + r[k] * r.w, 0) / W;
+    const h1 = avg("h1"), h2 = avg("h2"), h3 = avg("h3");
+    const blades = h3 > h2 * 1.25 ? 3 : h2 > h3 * 1.25 ? 2 : null;
+    return { h1, h2, h3, blades, bins: out.length };
+  }
+
   // ---------- Full analysis ----------
   function analyze(fl, range) {
     const [s, e] = range || fl.range; const fs = fl.fs; const res = { range: [s, e], fs, durationSec: (e - s) / fs };
@@ -1105,6 +1166,10 @@ const AN = (() => {
     res.iterm = ax.map(a => fl.pidI[a] ? mean(fl.pidI[a], s, e) : null);
     res.throttle = { mean: mean(fl.throttle, s, e), p95: pct(fl.throttle.subarray(s, e), 0.95), hoverEst: pct(fl.throttle.subarray(s, e), 0.35) };
     res.prop = propwash(fl, s, e);
+    const hov = hoverMotorHz(fl, s, e, res.throttle.hoverEst, res.peaks);
+    res.build = { hoverHz: hov ? hov.hz : null, hzSource: hov ? hov.source : null, size: sizeClass(hov && hov.hz) };
+    res.snapMotor = snapMotorUse(fl, s, e);
+    res.harmonics = rpmHarmonics(fl, res.heat.gyro[0], s, e);
     // high-throttle oscillation (TPA): low-mid band error at >70% vs <50%
     res.tpa = tpaCheck(fl, s, e);
     // stick activity
@@ -1174,6 +1239,17 @@ const ADV = (() => {
 
     const conf = AX.map((_, a) => { const st = an.step[a]; if (!st) return "none"; const act = an.stickActivity[a]; return st.n >= 40 && act >= 150 ? "high" : st.n >= 20 && act >= 60 ? "medium" : "low"; });
     const multSnapshot = () => mult.map(m => ({ P: m.P, I: m.I, D: m.D, F: m.F }));
+    // step data split by move type: wiggles (<200°/s) for P/D balance, snaps (>400°/s) for D-max vs feedforward
+    const wig = a => { const b = an.step[a] && an.step[a].byClass && an.step[a].byClass.wiggle; return b && b.n >= 20 ? b : null; };
+    const snp = a => { const b = an.step[a] && an.step[a].byClass && an.step[a].byClass.snap; return b && b.n >= 10 ? b : null; };
+    // power class from 50% rise time on small moves (approximate)
+    const d50s = [0, 1].map(a => { const src = wig(a) || an.step[a]; return src && conf[a] !== "low" ? src.metrics.delay50 : null; }).filter(v => v != null);
+    const d50 = d50s.length && fl.fs >= 400 ? d50s.reduce((x, y) => x + y, 0) / d50s.length : null;
+    const power = d50 == null ? null : d50 <= 10 ? "punchy" : d50 >= 16 ? "lifter" : "normal";
+    // motor speed at hover from eRPM (only trusted source for filter targets)
+    const hoverHz = an.build && an.build.hzSource === "eRPM" ? an.build.hoverHz : null;
+    const fastProps = hoverHz != null && hoverHz > 290, slowProps = hoverHz != null && hoverHz < 150;
+    const ffCut = [false, false, false];
     for (const a of [0, 1, 2]) {
       const st = an.step[a]; if (!st) continue;
       const m = st.metrics, name = AX[a], yaw = a === 2;
@@ -1190,7 +1266,8 @@ const ADV = (() => {
         continue;
       }
 
-      if (m.bounce > 8 || (m.overshoot > osLimit * 1.6 && m.bounce > 4)) {
+      const bW = wig(a) ? wig(a).metrics.bounce : m.bounce;
+      if (bW > 8 || (m.overshoot > osLimit * 1.6 && bW > 4)) {
         // under-damped
         const sev = m.bounce > 18 || m.overshoot > osLimit * 3 ? "high" : "medium";
         if (!dNoisy(a)) {
@@ -1201,9 +1278,10 @@ const ADV = (() => {
           add({ severity: sev, area: "PID", axis: a, title: noiseKnown ? `${cap(name)} bounces, but D-term is already noisy` : `${cap(name)} bounces — lowering P (safest with this log)`, detail: ev + noD(a), actions: [`Lower ${name} P by about 10% instead of raising D.`, "Recheck after fixing the noise issues below — you may get room for more D."] });
         }
       } else if (m.overshoot > osLimit && ffOn) {
-        const strongFF = m.overshoot > osLimit * 2;
-        if (strongFF) { mult[a].F *= 0.85; mult[a].why.F.push("smooth overshoot"); }
-        add({ severity: strongFF ? "medium" : "low", area: "PID", axis: a, title: `${cap(name)} overshoots cleanly (feedforward-driven)`, detail: ev + " The overshoot decays smoothly with little bounce, which points at feedforward rather than a P/D imbalance.", actions: [strongFF ? `Lower ${name} feedforward by about 15% for a crisper stop.` : `Optional: lower ${name} feedforward ~10% if you want a crisper stop. Many pilots like a little overshoot for a snappy feel, so this isn't in the patch.`] });
+        const strongFF = m.overshoot > osLimit * 2, punchyCut = !strongFF && power === "punchy";
+        if (strongFF) { mult[a].F *= 0.85; mult[a].why.F.push("smooth overshoot"); ffCut[a] = true; }
+        else if (punchyCut) { mult[a].F *= 0.9; mult[a].why.F.push("punchy build overshoot"); ffCut[a] = true; }
+        add({ severity: strongFF ? "medium" : "low", area: "PID", axis: a, ffFinding: true, title: `${cap(name)} overshoots cleanly (feedforward-driven)`, detail: ev + " The overshoot decays smoothly with little bounce, which points at feedforward rather than a P/D imbalance." + (punchyCut ? ` This quad responds fast (about ${f0(d50)} ms to 50%), and on punchy builds overshoot is best handled with less feedforward rather than more P.` : ""), actions: [strongFF ? `Lower ${name} feedforward by about 15% for a crisper stop.` : punchyCut ? `Lower ${name} feedforward by about 10%.` : `Optional: lower ${name} feedforward ~10% if you want a crisper stop. Many pilots like a little overshoot for a snappy feel, so this isn't in the patch.`] });
       } else if (m.overshoot > osLimit) {
         if (!dNoisy(a)) { mult[a].D *= 1.1; mult[a].why.D.push("overshoot"); }
         else { mult[a].P *= 0.92; mult[a].why.P.push("overshoot with noisy D"); }
@@ -1229,6 +1307,26 @@ const ADV = (() => {
       }
     }
 
+    // ---------- Snap moves (>400°/s): D-max vs feedforward ----------
+    const dmaxWant = [];
+    for (const a of [0, 1]) {
+      const sn = snp(a), st = an.step[a]; if (!sn || !st || conf[a] === "low") continue;
+      const s2 = sn.metrics, name = AX[a], osLimit = ffOn ? 18 : 12;
+      const settlesFast = s2.settleMs != null && s2.settleMs < 80 && s2.bounce < 8;
+      const ffF = findings.find(f => f.ffFinding && f.axis === a);
+      if (ffF && ffCut[a] && settlesFast && s2.overshoot <= osLimit * 1.5) {
+        mult[a].F = 1; mult[a].why.F = []; ffCut[a] = false; ffF.severity = "low";
+        ffF.detail += ` In the ${sn.n} snap moves it peaks ${f0(s2.overshoot)}% over and settles in ${f0(s2.settleMs)} ms with no real bounce, so that overshoot is harmless.`;
+        ffF.actions = [`Optional: lower ${name} feedforward ~10% for a crisper stop on small moves. Left out of the patch because snaps settle cleanly.`];
+      }
+      const wB = wig(a) ? wig(a).metrics.bounce : st.metrics.bounce;
+      if (s2.bounce > 12 && wB <= 8) {
+        const ok = !dNoisy(a); if (ok) dmaxWant.push(a);
+        add({ severity: "low", area: "PID", axis: a, title: `${cap(name)} bounces after snaps, but small moves are fine`, detail: `Small stick moves settle cleanly (bounce-back ${f0(wB)}%), but the ${sn.n} snap moves above 400°/s bounce back ${f0(s2.bounce)}%. That points at D-max (dynamic damping) running out on big moves, not base D.`, actions: [ok ? "Raise D-max / the dynamic damping slider by about 10%." : "More D-max would help, but this log doesn't show enough noise headroom to add D safely. Sort the noise (or log at 2 kHz with unfiltered gyro) first."] });
+      }
+      if (s2.steady > 1.12 && s2.wobble > 6) add({ severity: "low", area: "PID", axis: a, title: `${cap(name)} I-term winds up in snaps`, detail: `After snap moves the rate keeps going past target (settles at ${s2.steady.toFixed(2)}, slow wobble ${f1(s2.wobble)}). That's I-term windup.`, actions: [cfg.itermRelaxCutoff != null ? `Lower iterm_relax_cutoff a little (now ${cfg.itermRelaxCutoff}), e.g. to ${Math.max(5, cfg.itermRelaxCutoff - 5)}.` : "Make sure iterm_relax is on (RP) with a cutoff around 10–15."] });
+    }
+
     // roll vs pitch balance
     if (an.step[0] && an.step[1]) {
       const r = an.step[0].metrics, p = an.step[1].metrics;
@@ -1249,9 +1347,13 @@ const ADV = (() => {
 
     if (worstG > 4 || worstD > 11) {
       add({ severity: "high", area: "Noise", title: "Filtered gyro / D-term is noisy — motors will run hot", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS above 80 Hz, D-term noise ${f1(worstD)}. Healthy is under ~2°/s and ~6.`, actions: ["Check for bent props, loose motor screws, a loose stack or a flapping antenna/strap first. Filters can't fix mechanical problems.", simpFilters ? "Then lower the gyro and D-term filter sliders by ~20% (more filtering)." : "Then lower gyro_lpf1 / dterm_lpf1 cutoffs by ~20%.", "Feel the motors after a 30 s hover. If they're hot, land and fix noise before flying hard."] });
-      if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * 0.8), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * 0.8), 10, 200)}`); }
+      // fast-spinning small props put noise higher up, so they need less extra filtering than big slow props
+      const k = fastProps ? 0.9 : 0.8;
+      if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * k), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * k), 10, 200)}`); }
     } else if (worstG > 2.2 || worstD > 7) {
-      add({ severity: "medium", area: "Noise", title: "Noise is a bit elevated", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS, D-term ${f1(worstD)}.`, actions: ["Inspect props and motor bells. A small filter increase (slider -10%) will cool things down if the hardware is fine."] });
+      const trim = slowProps && simpFilters && (sl.gyroMult || 100) > 100;
+      add({ severity: "medium", area: "Noise", title: "Noise is a bit elevated", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS, D-term ${f1(worstD)}.` + (trim ? ` The props spin slowly (about ${f0(hoverHz)} Hz at hover), so their noise sits low in the spectrum where a filter slider above 100 lets it through.` : ""), actions: [trim ? "Bring the filter sliders back toward 100 (included below), and inspect props and motor bells." : "Inspect props and motor bells. A small filter increase (slider -10%) will cool things down if the hardware is fine."] });
+      if (trim) { filterCli.push(`set simplified_gyro_filter_multiplier = ${Math.max(100, r5(sl.gyroMult * 0.9))}`); if (sl.dtermMult != null && sl.dtermMult > 100) filterCli.push(`set simplified_dterm_filter_multiplier = ${Math.max(100, r5(sl.dtermMult * 0.9))}`); }
     }
 
     if (motorPeak && !rpmOn && fl.isBF) {
@@ -1259,6 +1361,13 @@ const ADV = (() => {
       add({ severity: "high", area: "Filters", title: "Motor noise tracks throttle, but the RPM filter is off", detail: `The main noise peak moves with throttle (correlation ${f1(p.corr)}, ~${f0(p.meanF)} Hz average). That's motor noise, and the RPM filter removes it with almost no delay.`, actions: ["Enable bidirectional DShot and the RPM filter (needs BLHeli_32, Bluejay or AM32 ESCs).", "Check motor_poles matches your motors (usually 14 for 22xx–28xx)."], cli: fw.ge43 ? ["# WARNING: only if your ESCs support bidirectional DShot", "# WARNING: (BLHeli_32, Bluejay or AM32). If not, the quad", "# WARNING: won't arm - undo with: set dshot_bidir = OFF", "set dshot_bidir = ON", "set rpm_filter_harmonics = 3", `set motor_poles = ${cfg.motorPoles || 14}`] : ["# WARNING: only if your ESCs support bidirectional DShot", "# WARNING: (BLHeli_32, Bluejay or AM32). If not, the quad", "# WARNING: won't arm - undo with: set dshot_bidir = OFF", "set dshot_bidir = ON", "set gyro_rpm_notch_harmonics = 3", `set motor_poles = ${cfg.motorPoles || 14}`] });
     } else if (motorPeak && rpmOn && worstU != null && worstU > 15) {
       add({ severity: "medium", area: "Filters", title: "Strong motor noise despite the RPM filter", detail: `Unfiltered gyro noise ${f1(worstU)}°/s RMS, peak tracking throttle at ~${f0(pk[0].meanF)} Hz.`, actions: ["Likely a damaged prop, bent motor shaft or worn bearing. Spin each motor by hand and swap props.", "Confirm motor_poles is correct — a wrong value makes the RPM filter miss its target."] });
+    }
+
+    // RPM filter harmonic weights (advice only: blade count can't be read reliably from a log)
+    const wts = cfg.rpmWeights;
+    if (rpmOn && wts && wts.length === 3 && wts.every(w => w === 100) && noiseKnown && worstG <= 2 && (worstU == null || worstU < 15) && !(motorPeak && worstU != null && worstU > 10)) {
+      const h = an.harmonics; const hint = h && h.blades ? ` The log hints at ${h.blades}-blade props (strongest motor harmonic is the ${h.blades === 3 ? "3rd" : "2nd"}), but that guess is unreliable, so go by what's actually on the quad.` : "";
+      add({ severity: "low", area: "Filters", title: "Free latency: weight the RPM filter harmonics", detail: `The RPM filter is running all three harmonics at full strength (rpm_filter_weights = 100,100,100). On a clean quad you can relax the harmonics your props don't excite and win back a little filter delay.` + hint, actions: ["Tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,30,80 (tri) or 100,80,0 (two-blade) instead.", "Not in the patch: pick the line that matches your props, paste it, then check motor temps after a hover."] });
     }
 
     if (fixedPk) {
@@ -1270,9 +1379,11 @@ const ADV = (() => {
     // filter latency opportunity
     if (an.filterDelay && worstG < 1.2 && worstD < 5 && (worstU == null || worstU < 10)) {
       const fd = Math.max(an.filterDelay[0], an.filterDelay[1]);
-      if (fd > 1.8) {
+      const room = !slowProps || (sl.gyroMult || 100) < 100; // big slow props: don't push filtering below default
+      if (fd > (fastProps ? 1.3 : 1.8) && room) {
         add({ severity: "low", area: "Filters", title: "Clean quad — you can filter less for a sharper feel", detail: `Gyro filtering adds ~${fd.toFixed(1)} ms of delay, but the filtered signal is very clean (${f1(worstG)}°/s). There's headroom to cut filtering.`, actions: [simpFilters ? "Raise the gyro filter slider ~10% and the D-term slider ~5%, then check motor temps." : "Raise gyro_lpf1_static_hz ~10%, then check motor temps.", "Raise in small steps. Stop if motors come down warm or you hear a high-pitched whine."] });
-        if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * 1.1), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * 1.05), 10, 200)}`); }
+        const capHi = v => slowProps ? Math.min(v, 100) : v;
+        if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${capHi(clamp(r5((sl.gyroMult || 100) * 1.1), 10, 200))}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${capHi(clamp(r5((sl.dtermMult || 100) * 1.05), 10, 200))}`); }
       }
     }
 
@@ -1323,10 +1434,52 @@ const ADV = (() => {
       const lim = b * 1.3 / cur; if (mult[a][k] > lim) { mult[a][k] = Math.max(1, lim); capped = true; }
     }
     if (capped) add({ severity: "medium", area: "Safety", title: "Safety limit reached — some increases were held back", detail: "Your gains are now 30% or more above the first tune Tune Lab saw for this quad. Pushing further usually means a mechanical problem (props, motors, soft mounting) rather than a tuning one.", actions: ["Inspect the hardware before raising gains further.", "If you've deliberately retuned from scratch, use 'Reset safety baseline' on the What to change tab."] });
+    // ---------- Build-class rules (approximate) ----------
+    const extraCli = [];
+    const pidOnly = mult.every(m => ["P", "I", "D", "F"].every(k => Math.abs(m[k] - 1) < 0.04));
+    const slidersOn = cfg.simplified > 0 && sl.master != null;
+    // lifters / cruisers: D-max is the friend; fold a roll/pitch D raise into D-max where the slider exists
+    if (!hwProblem && noiseKnown) {
+      if (power === "lifter" && slidersOn && sl.dmax != null && (mult[0].D > 1.04 || mult[1].D > 1.04) && !(mult[0].D < 0.96 || mult[1].D < 0.96)) {
+        mult[0].D = 1; mult[1].D = 1; if (!dmaxWant.length) dmaxWant.push(0);
+        for (const f of findings) if (f.actions.some(x => /Raise .*\bD\b/.test(x))) f.actions.push("This quad responds slowly (lifter/cruiser class), so the patch raises D-max (dynamic damping) instead of base D: you get the damping on big moves without the extra motor heat in cruise.");
+      }
+      if (dmaxWant.length) {
+        if (slidersOn && sl.dmax != null) extraCli.push(`set ${sl.dmaxKey} = ${clamp(r5(sl.dmax * 1.1), 0, 200)}`);
+        else if (cfg.dmaxGain != null && cfg.simplified === 0) extraCli.push(`set d_max_gain = ${clamp(cfg.dmaxGain + 5, 0, 100)}`);
+      }
+    }
+    if (power === "lifter") {
+      const iSym = [0, 1].some(a => an.step[a] && conf[a] !== "low" && (an.step[a].metrics.steady < 0.92 || an.step[a].metrics.wobble > 6)) || (an.iterm[1] != null && Math.abs(an.iterm[1]) > 15);
+      if (iSym) add({ severity: "low", area: "PID", title: "Slow-responding build: give the I-term some attention", detail: `This quad takes about ${f0(d50)} ms to reach 50% of a small stick move, which is lifter / cruiser territory. These builds lean on I-term to hold attitude, and on anti-gravity through throttle changes.`, actions: [cfg.itermRelaxCutoff != null && cfg.itermRelaxCutoff > 10 ? `Try iterm_relax_cutoff = 10 (now ${cfg.itermRelaxCutoff}); heavier quads usually want 7–10.` : "Keep iterm_relax_cutoff around 7–10.", cfg.antiGravity != null ? `If it dips or drifts on throttle changes, raise anti_gravity_gain a step (now ${cfg.antiGravity}).` : "If it dips or drifts on throttle changes, raise anti-gravity a step.", "Not in the patch: change one at a time and compare logs."] });
+    }
+    // master multiplier from peak motor use in clean snap moves (target 65–85%)
+    const smu = an.snapMotor; let mm = null;
+    if (smu && smu.median != null && smu.events >= 6 && (conf[0] === "high" || conf[1] === "high")) {
+      const sat = an.motors.satPct > 3;
+      if (smu.median > 85) {
+        const inPatch = pidOnly && sat;
+        if (inPatch) mm = 0.95;
+        add({ severity: "low", area: "PID", title: "Motors run out of headroom in snap moves", detail: `Across ${smu.events} snap rolls and flips (throttle under 70%), the busiest motor peaked at ${f0(smu.median)}% (median). Around 65–85% leaves the PID loop room to correct.`, actions: [inPatch ? "Lower the master multiplier by 5% (in the patch)." : "Optional: lower the master multiplier ~5%. Left out of the patch" + (sat ? " because other PID changes come first — revisit after those." : " because the motors don't saturate much overall.")] });
+      } else if (smu.median < 65) {
+        let baseOk = true; const b = opts.baseline;
+        if (b) for (const a of [0, 1, 2]) for (const k of ["P", "D"]) { const bb = b[a] && b[a][k], cur = cfg.pids[a][k]; if (bb && cur && cur * 1.05 > bb * 1.3) baseOk = false; }
+        const inPatch = pidOnly && noiseKnown && !hwProblem && baseOk;
+        if (inPatch) mm = 1.05;
+        add({ severity: "low", area: "PID", title: "Lots of motor headroom left in snap moves", detail: `Across ${smu.events} snap rolls and flips, the busiest motor only peaked at ${f0(smu.median)}% (median). Under ~65% means the tune can usually take more overall gain.`, actions: [inPatch ? "Raise the master multiplier by 5% (in the patch). Check motor temps after the next pack." : hwProblem ? "On hold: fix the hardware first." : !noiseKnown ? "Not in the patch: this log can't show high-frequency noise. Re-log at 2 kHz with unfiltered gyro first." : "Optional: raise the master multiplier ~5% once the other changes are flown."] });
+      }
+    }
+    if (mm != null && !slidersOn) for (const m of mult) for (const k of ["P", "I", "D", "F"]) m[k] *= mm;
+
     if (!noiseKnown) dq.push({ level: "warn", text: "Safety: this log can't show high-frequency noise, so Tune Lab won't suggest adding D or reducing filtering from it. Log at 2 kHz with unfiltered gyro to unlock those suggestions." });
 
     // ---------- Build CLI ----------
     const pidCli = buildPidCli(fl, mult, fw, conf);
+    if (mm != null && slidersOn) {
+      const nv = clamp(r5(sl.master * mm), 10, 200);
+      if (nv !== sl.master) { pidCli.lines.push(`set simplified_master_multiplier = ${nv}`); pidCli.needsApply = true; const r = nv / sl.master; for (const row of pidCli.table) for (const k of ["P", "I", "D", "F", "Dmin", "Dmax"]) if (row.next[k] != null) row.next[k] = Math.round(row.next[k] * r); }
+    }
+    if (extraCli.some(l => l.includes("simplified_"))) pidCli.needsApply = true;
 
     // ---------- Scores ----------
     const trackScore = stepScores.length ? stepScores.reduce((x, y) => x + y, 0) / stepScores.length : null;
@@ -1344,12 +1497,13 @@ const ADV = (() => {
     const allCli = [];
     const dqCli = dq.flatMap(d => d.cli || []);
     const findingCli = findings.flatMap(f => f.cli || []);
-    const merged = [...new Set([...pidCli.lines, ...filterCli, ...findingCli])];
+    const merged = [...new Set([...pidCli.lines, ...extraCli, ...filterCli, ...findingCli])];
     if (merged.length) { allCli.push(...merged); if (pidCli.needsApply) allCli.push("simplified_tuning apply"); }
     const logCli = [...new Set(dqCli)];
 
     return {
       fw, scores: { overall, tracking: trackScore, noise: noiseScore, propwash: propScore, motors: motorScore },
+      build: { hoverHz: an.build ? an.build.hoverHz : null, hzSource: an.build ? an.build.hzSource : null, size: an.build ? an.build.size : null, d50, power, snapMotor: smu || null, masterStep: mm },
       findings, dataQuality: dq, mult, confidence: conf, noiseKnown, capped, hwProblem, pidTable: pidCli.table, cli: allCli, logCli, pidMode: pidCli.mode,
     };
   }
@@ -1845,6 +1999,19 @@ function drawStep(fig, axesList, opts = {}) {
   hover(fig, (mx) => { const t = (mx - box.x) / box.w * 300; if (t < 0 || t > 300) return null; return `${f0(t)} ms · ` + axesList.map(a => { const st = an.step[a]; if (!st) return ""; const k = Math.round(t / 1000 * S.an.fs); return `${AXN[a]} ${st.y[Math.min(k, st.y.length - 1)].toFixed(2)}`; }).filter(Boolean).join(" · "); });
 }
 
+function drawStepClass(fig, a, P = 1) {
+  const { g, W, H } = setupCanvas(fig); const st = S.an.step[a]; const bc = st && st.byClass;
+  if (!bc || !(bc.wiggle || bc.medium || bc.snap)) { g.fillStyle = col("--mute"); g.font = "14px Inter, sans-serif"; g.fillText("Not enough stick moves to split", 20, 30); fig.querySelector("canvas").onmousemove = null; return; }
+  const box = { x: 44, y: 12, w: W - 58, h: H - 52 };
+  const ser = [["wiggle", "Small", [3, 4], .75, 1.8], ["medium", "Medium", null, .45, 1.8], ["snap", "Snaps", null, 1, 2.6]].filter(x => bc[x[0]]);
+  let ymax = 1.3; for (const [k] of ser) for (const v of bc[k].y) ymax = Math.max(ymax, v); ymax = Math.min(2.2, Math.ceil(ymax * 10) / 10 + 0.1);
+  const { X, Y } = axes(g, box, [0, 300], [0, ymax], { xf: v => v + "", xl: W > 400 ? "ms after stick move" : "", yf: v => v.toFixed(1) });
+  g.fillStyle = col("--zone"); g.fillRect(box.x, Y(1.05), box.w, Y(0.95) - Y(1.05));
+  const c = col(AXK[a]);
+  for (const [k, , dash, al, lw] of ser) { const s = bc[k]; const n = s.t.findIndex(t => t > 300 * P); const e = Math.max(2, n < 0 ? s.t.length : n); g.globalAlpha = al; if (k === "snap") { g.shadowColor = c; g.shadowBlur = 10; } plotLine(g, X, Y, s.t, s.y, c, lw, dash, 0, e); g.shadowBlur = 0; g.globalAlpha = 1; }
+  hover(fig, mx => { const t = (mx - box.x) / box.w * 300; if (t < 0 || t > 300) return null; const kk = Math.round(t / 1000 * S.an.fs); return `${f0(t)} ms · ` + ser.map(([k, l]) => `${l} ${bc[k].y[Math.min(kk, bc[k].y.length - 1)].toFixed(2)}`).join(" · "); });
+}
+
 // ---------- Heatmap ----------
 const CMAP = [[4, 6, 14], [30, 20, 90], [120, 30, 170], [255, 46, 151], [255, 194, 61], [200, 255, 220]];
 function cmap(t) { t = Math.max(0, Math.min(1, t)) * (CMAP.length - 1); const i = Math.min(CMAP.length - 2, Math.floor(t)), f = t - i, a = CMAP[i], b = CMAP[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }
@@ -1909,7 +2076,7 @@ function renderAll() {
   // pid table
   const t = adv.pidTable; const showF = t.some(r => r.cur.F != null);
   const cell = (c, n) => { if (c == null) return "<td class=n>–</td>"; const d = n - c; return `<td class=n>${c}${d ? ` <span class="${d > 0 ? "up" : "down"}">→ ${n}</span>` : ""}</td>`; };
-  $("#pidTableWrap").innerHTML = `<table><thead><tr><th>Axis</th><th class=n>P</th><th class=n>I</th><th class=n>D</th>${showF ? "<th class=n>FF</th>" : ""}</tr></thead><tbody>${t.map(r => `<tr><td>${AXN[AN ? ["roll", "pitch", "yaw"].indexOf(r.axis) : 0]}</td>${cell(r.cur.P, r.next.P)}${cell(r.cur.I, r.next.I)}${cell(r.cur.D, r.next.D)}${showF ? cell(r.cur.F, r.next.F) : ""}</tr>`).join("")}</tbody></table><p class="note">Current values from the log${adv.pidMode === "sliders" ? ", with the effect of the slider changes" : ""}.</p>`;
+  $("#pidTableWrap").innerHTML = `<table><thead><tr><th>Axis</th><th class=n>P</th><th class=n>I</th><th class=n>D</th>${showF ? "<th class=n>FF</th>" : ""}</tr></thead><tbody>${t.map(r => `<tr><td>${AXN[AN ? ["roll", "pitch", "yaw"].indexOf(r.axis) : 0]}</td>${cell(r.cur.P, r.next.P)}${cell(r.cur.I, r.next.I)}${cell(r.cur.D, r.next.D)}${showF ? cell(r.cur.F, r.next.F) : ""}</tr>`).join("")}</tbody></table><p class="note">Current values from the log${adv.pidMode === "sliders" ? ", with the effect of the slider changes" : ""}.${adv.cli.some(l => /d_?max_gain/.test(l)) ? " The D-max change only acts during fast moves, so it isn't shown here." : ""}</p>`;
   // data quality
   $("#dq").innerHTML = adv.dataQuality.length ? `<h3>About this log</h3>` + adv.dataQuality.map(d => `<div class="dq">${esc(d.text)}${d.cli && d.cli.length ? ` <code>${esc(d.cli.join("; "))}</code>` : ""}</div>`).join("") : "";
   // legends
@@ -1918,6 +2085,19 @@ function renderAll() {
   $("#stepAxes").innerHTML = [0, 1, 2].map(a => `<div><h3 style="color:var(${AXK[a]})">${AXN[a]}</h3><p class="sub">${an.step[a] ? `${an.step[a].n} stick moves averaged · shaded = 95% confidence` : "Not enough stick input on this axis"}</p><div class="fig s" id="stp${a}"><canvas></canvas><div class="tip"></div></div></div>`).join("");
   const rows = [["Overshoot", m => f0(m.overshoot) + "%"], ["Bounce-back", m => f0(m.bounce) + "%"], ["Time to 50%", m => f1(m.delay50) + " ms"], ["Time to 90%", m => f1(m.rise90) + " ms"], ["Peak at", m => f0(m.peakMs) + " ms"], ["Settles at", m => m.steady.toFixed(2)], ["Settle time (±10%)", m => f0(m.settleMs) + " ms"], ["Late wobble", m => f1(m.wobble) + "%"]];
   $("#stepTable").innerHTML = `<thead><tr><th>Metric</th>${AXN.map(n => `<th class=n>${n}</th>`).join("")}${S.pinned ? AXN.map(n => `<th class=n>Pinned ${n.toLowerCase()}</th>`).join("") : ""}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${[0, 1, 2].map(a => `<td class=n>${an.step[a] ? f(an.step[a].metrics) : "–"}</td>`).join("")}${S.pinned ? [0, 1, 2].map(a => `<td class=n>${S.pinned.step[a] ? f(S.pinned.step[a].metrics) : "–"}</td>`).join("") : ""}</tr>`).join("")}</tbody>`;
+  const CL = [["wiggle", "Small moves", [3, 4], .75], ["medium", "Medium", null, .45], ["snap", "Snaps", null, 1]];
+  $("#stepClassAxes").innerHTML = [0, 1, 2].map(a => { const bc = an.step[a] && an.step[a].byClass; const ns = bc ? CL.map(([k, l]) => bc[k] ? `${l.toLowerCase()} ${bc[k].n}` : null).filter(Boolean).join(" · ") : ""; return `<div><h3 style="color:var(${AXK[a]})">${AXN[a]}</h3><p class="sub">${ns || "Not enough stick input on this axis"}</p><div class="fig s" id="stc${a}"><canvas></canvas><div class="tip"></div></div></div>`; }).join("");
+  $("#stepClassLeg").innerHTML = `<span><i style="background:none;height:0;border-top:2px dashed var(--ink);opacity:.75"></i>Small moves</span><span><i style="background:var(--ink);opacity:.45"></i>Medium</span><span><i style="background:var(--ink)"></i>Snaps</span>`;
+  const crow = [["Overshoot", m => f0(m.overshoot) + "%"], ["Bounce-back", m => f0(m.bounce) + "%"], ["Time to 50%", m => f1(m.delay50) + " ms"], ["Settle time (±10%)", m => f0(m.settleMs) + " ms"]];
+  const cget = (a, k) => an.step[a] && an.step[a].byClass && an.step[a].byClass[k];
+  $("#stepClassTable").innerHTML = `<thead><tr><th>Metric</th>${[0, 1].map(a => `<th class=n>${AXN[a]} small</th><th class=n>${AXN[a]} snaps</th>`).join("")}</tr></thead><tbody>${crow.map(([l, f]) => `<tr><td>${l}</td>${[0, 1].map(a => ["wiggle", "snap"].map(k => `<td class=n>${cget(a, k) ? f(cget(a, k).metrics) : "–"}</td>`).join("")).join("")}</tr>`).join("")}</tbody>`;
+  // build estimate (approximate)
+  const b = adv.build || {}; const bl = [];
+  if (b.hoverHz != null) bl.push(["Motor speed at hover", `${f0(b.hoverHz)} Hz${b.hzSource === "eRPM" ? " (from RPM telemetry)" : " (from gyro noise, rough)"}`]);
+  if (b.hoverHz != null) bl.push(["Prop class", b.hoverHz > 420 ? "Very fast: whoop / 2–2.5\" props" : b.hoverHz > 290 ? "Fast: 3–3.5\" props" : b.hoverHz > 185 ? "Typical 4–5\" props" : b.hoverHz > 150 ? "Slow: 6–7\" props or low-KV" : "Very slow: 7\"+ props or low-KV motors"]);
+  if (b.d50 != null) bl.push(["Response", `${f1(b.d50)} ms to 50% · ${b.power === "punchy" ? "punchy, high power-to-weight" : b.power === "lifter" ? "slow, lifter / cruiser style" : "typical freestyle"}`]);
+  if (b.snapMotor && b.snapMotor.median != null) bl.push(["Peak motor in snaps", `${f0(b.snapMotor.median)}% (median of ${b.snapMotor.events}) · aim for 65–85%`]);
+  $("#buildBox").innerHTML = bl.length ? `<h3>This quad (estimated)</h3><div class="scroll"><table><tbody>${bl.map(([k, v]) => `<tr><td>${esc(k)}</td><td class=n>${esc(v)}</td></tr>`).join("")}</tbody></table></div><p class="note">Estimates from the log, used to size the filter and PID advice. Treat the prop class as a rough guide.</p>` : "";
   $("#unpinBtn").disabled = !S.pinned; $("#pinNote").textContent = S.pinned ? `Dashed lines: pinned flight "${S.pinned.label}".` : "Pin a flight, change your tune, then load the next log to compare the curves.";
   renderNoiseTable(); renderMotors(); renderSetup();
   $("#selNote").textContent = an.range[0] === fl.range[0] && an.range[1] === fl.range[1] ? "Drag across the trace to pick a section. Scroll to zoom." : `Analysing ${f1(fl.t[an.range[0]])}–${f1(fl.t[an.range[1] - 1])} s only.`;
@@ -1931,7 +2111,7 @@ function drawVisible(anim) {
   const on = document.querySelector(".pane.on").id;
   const run = (key, dur, fn) => anim ? animate(key, dur, fn) : fn(1);
   if (on === "p-ov") run("ovStep", 1500, p => drawStep($("#ovStep"), [0, 1, 2], { p }));
-  if (on === "p-st") [0, 1, 2].forEach(a => run("stp" + a, 1200 + a * 200, p => drawStep($("#stp" + a), [a], { band: true, pinned: true, p })));
+  if (on === "p-st") { [0, 1, 2].forEach(a => run("stp" + a, 1200 + a * 200, p => drawStep($("#stp" + a), [a], { band: true, pinned: true, p }))); [0, 1, 2].forEach(a => run("stc" + a, 1200 + a * 200, p => drawStepClass($("#stc" + a), a, p))); }
   if (on === "p-nz") run("nz", 900, p => drawNoise(p));
   if (on === "p-fl") run("fl", 900, p => drawTrace(p));
   if (on === "p-mo") requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".bars .fl").forEach(b => b.style.width = b.dataset.w)));

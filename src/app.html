@@ -314,6 +314,7 @@ details summary{cursor:pointer;color:var(--roll)}
           <p class="note" id="cliNote" style="margin:8px 2px 6px"></p>
           <p class="note" style="margin:0 2px 18px">Advice is a guide only and you fly at your own risk. Increases are capped at 10% per pack and 30% above this quad's first analysed tune. <button class="linkbtn" id="resetBase">Reset safety baseline</button></p>
           <div id="pidTableWrap" class="scroll"></div>
+          <div id="buildBox" style="margin-top:18px"></div>
           <div id="dq" style="margin-top:18px"></div>
         </div>
       </div>
@@ -323,6 +324,11 @@ details summary{cursor:pointer;color:var(--roll)}
       <div class="row"><button class="btn" id="pinBtn">Pin this flight for comparison</button><button class="btn" id="unpinBtn" disabled>Clear pinned</button><span class="note" id="pinNote">Pin a flight, change your tune, then load the next log to compare the curves.</span></div>
       <div class="grid3" id="stepAxes"></div>
       <div class="scroll" style="margin-top:20px"><table id="stepTable"></table></div>
+      <h3 style="margin-top:28px">Small moves vs snaps</h3>
+      <p class="sub">The same stick moves split by size. Small moves (under 200°/s) show the P/D balance. Snaps (over 400°/s) show whether D-max and feedforward cope with big inputs. A bit more overshoot on snaps is fine if it settles fast.</p>
+      <div class="grid3" id="stepClassAxes"></div>
+      <div class="legend" id="stepClassLeg"></div>
+      <div class="scroll" style="margin-top:14px"><table id="stepClassTable"></table></div>
     </div>
 
     <div class="pane" id="p-nz">
@@ -583,6 +589,19 @@ function drawStep(fig, axesList, opts = {}) {
   hover(fig, (mx) => { const t = (mx - box.x) / box.w * 300; if (t < 0 || t > 300) return null; return `${f0(t)} ms · ` + axesList.map(a => { const st = an.step[a]; if (!st) return ""; const k = Math.round(t / 1000 * S.an.fs); return `${AXN[a]} ${st.y[Math.min(k, st.y.length - 1)].toFixed(2)}`; }).filter(Boolean).join(" · "); });
 }
 
+function drawStepClass(fig, a, P = 1) {
+  const { g, W, H } = setupCanvas(fig); const st = S.an.step[a]; const bc = st && st.byClass;
+  if (!bc || !(bc.wiggle || bc.medium || bc.snap)) { g.fillStyle = col("--mute"); g.font = "14px Inter, sans-serif"; g.fillText("Not enough stick moves to split", 20, 30); fig.querySelector("canvas").onmousemove = null; return; }
+  const box = { x: 44, y: 12, w: W - 58, h: H - 52 };
+  const ser = [["wiggle", "Small", [3, 4], .75, 1.8], ["medium", "Medium", null, .45, 1.8], ["snap", "Snaps", null, 1, 2.6]].filter(x => bc[x[0]]);
+  let ymax = 1.3; for (const [k] of ser) for (const v of bc[k].y) ymax = Math.max(ymax, v); ymax = Math.min(2.2, Math.ceil(ymax * 10) / 10 + 0.1);
+  const { X, Y } = axes(g, box, [0, 300], [0, ymax], { xf: v => v + "", xl: W > 400 ? "ms after stick move" : "", yf: v => v.toFixed(1) });
+  g.fillStyle = col("--zone"); g.fillRect(box.x, Y(1.05), box.w, Y(0.95) - Y(1.05));
+  const c = col(AXK[a]);
+  for (const [k, , dash, al, lw] of ser) { const s = bc[k]; const n = s.t.findIndex(t => t > 300 * P); const e = Math.max(2, n < 0 ? s.t.length : n); g.globalAlpha = al; if (k === "snap") { g.shadowColor = c; g.shadowBlur = 10; } plotLine(g, X, Y, s.t, s.y, c, lw, dash, 0, e); g.shadowBlur = 0; g.globalAlpha = 1; }
+  hover(fig, mx => { const t = (mx - box.x) / box.w * 300; if (t < 0 || t > 300) return null; const kk = Math.round(t / 1000 * S.an.fs); return `${f0(t)} ms · ` + ser.map(([k, l]) => `${l} ${bc[k].y[Math.min(kk, bc[k].y.length - 1)].toFixed(2)}`).join(" · "); });
+}
+
 // ---------- Heatmap ----------
 const CMAP = [[4, 6, 14], [30, 20, 90], [120, 30, 170], [255, 46, 151], [255, 194, 61], [200, 255, 220]];
 function cmap(t) { t = Math.max(0, Math.min(1, t)) * (CMAP.length - 1); const i = Math.min(CMAP.length - 2, Math.floor(t)), f = t - i, a = CMAP[i], b = CMAP[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }
@@ -647,7 +666,7 @@ function renderAll() {
   // pid table
   const t = adv.pidTable; const showF = t.some(r => r.cur.F != null);
   const cell = (c, n) => { if (c == null) return "<td class=n>–</td>"; const d = n - c; return `<td class=n>${c}${d ? ` <span class="${d > 0 ? "up" : "down"}">→ ${n}</span>` : ""}</td>`; };
-  $("#pidTableWrap").innerHTML = `<table><thead><tr><th>Axis</th><th class=n>P</th><th class=n>I</th><th class=n>D</th>${showF ? "<th class=n>FF</th>" : ""}</tr></thead><tbody>${t.map(r => `<tr><td>${AXN[AN ? ["roll", "pitch", "yaw"].indexOf(r.axis) : 0]}</td>${cell(r.cur.P, r.next.P)}${cell(r.cur.I, r.next.I)}${cell(r.cur.D, r.next.D)}${showF ? cell(r.cur.F, r.next.F) : ""}</tr>`).join("")}</tbody></table><p class="note">Current values from the log${adv.pidMode === "sliders" ? ", with the effect of the slider changes" : ""}.</p>`;
+  $("#pidTableWrap").innerHTML = `<table><thead><tr><th>Axis</th><th class=n>P</th><th class=n>I</th><th class=n>D</th>${showF ? "<th class=n>FF</th>" : ""}</tr></thead><tbody>${t.map(r => `<tr><td>${AXN[AN ? ["roll", "pitch", "yaw"].indexOf(r.axis) : 0]}</td>${cell(r.cur.P, r.next.P)}${cell(r.cur.I, r.next.I)}${cell(r.cur.D, r.next.D)}${showF ? cell(r.cur.F, r.next.F) : ""}</tr>`).join("")}</tbody></table><p class="note">Current values from the log${adv.pidMode === "sliders" ? ", with the effect of the slider changes" : ""}.${adv.cli.some(l => /d_?max_gain/.test(l)) ? " The D-max change only acts during fast moves, so it isn't shown here." : ""}</p>`;
   // data quality
   $("#dq").innerHTML = adv.dataQuality.length ? `<h3>About this log</h3>` + adv.dataQuality.map(d => `<div class="dq">${esc(d.text)}${d.cli && d.cli.length ? ` <code>${esc(d.cli.join("; "))}</code>` : ""}</div>`).join("") : "";
   // legends
@@ -656,6 +675,19 @@ function renderAll() {
   $("#stepAxes").innerHTML = [0, 1, 2].map(a => `<div><h3 style="color:var(${AXK[a]})">${AXN[a]}</h3><p class="sub">${an.step[a] ? `${an.step[a].n} stick moves averaged · shaded = 95% confidence` : "Not enough stick input on this axis"}</p><div class="fig s" id="stp${a}"><canvas></canvas><div class="tip"></div></div></div>`).join("");
   const rows = [["Overshoot", m => f0(m.overshoot) + "%"], ["Bounce-back", m => f0(m.bounce) + "%"], ["Time to 50%", m => f1(m.delay50) + " ms"], ["Time to 90%", m => f1(m.rise90) + " ms"], ["Peak at", m => f0(m.peakMs) + " ms"], ["Settles at", m => m.steady.toFixed(2)], ["Settle time (±10%)", m => f0(m.settleMs) + " ms"], ["Late wobble", m => f1(m.wobble) + "%"]];
   $("#stepTable").innerHTML = `<thead><tr><th>Metric</th>${AXN.map(n => `<th class=n>${n}</th>`).join("")}${S.pinned ? AXN.map(n => `<th class=n>Pinned ${n.toLowerCase()}</th>`).join("") : ""}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${[0, 1, 2].map(a => `<td class=n>${an.step[a] ? f(an.step[a].metrics) : "–"}</td>`).join("")}${S.pinned ? [0, 1, 2].map(a => `<td class=n>${S.pinned.step[a] ? f(S.pinned.step[a].metrics) : "–"}</td>`).join("") : ""}</tr>`).join("")}</tbody>`;
+  const CL = [["wiggle", "Small moves", [3, 4], .75], ["medium", "Medium", null, .45], ["snap", "Snaps", null, 1]];
+  $("#stepClassAxes").innerHTML = [0, 1, 2].map(a => { const bc = an.step[a] && an.step[a].byClass; const ns = bc ? CL.map(([k, l]) => bc[k] ? `${l.toLowerCase()} ${bc[k].n}` : null).filter(Boolean).join(" · ") : ""; return `<div><h3 style="color:var(${AXK[a]})">${AXN[a]}</h3><p class="sub">${ns || "Not enough stick input on this axis"}</p><div class="fig s" id="stc${a}"><canvas></canvas><div class="tip"></div></div></div>`; }).join("");
+  $("#stepClassLeg").innerHTML = `<span><i style="background:none;height:0;border-top:2px dashed var(--ink);opacity:.75"></i>Small moves</span><span><i style="background:var(--ink);opacity:.45"></i>Medium</span><span><i style="background:var(--ink)"></i>Snaps</span>`;
+  const crow = [["Overshoot", m => f0(m.overshoot) + "%"], ["Bounce-back", m => f0(m.bounce) + "%"], ["Time to 50%", m => f1(m.delay50) + " ms"], ["Settle time (±10%)", m => f0(m.settleMs) + " ms"]];
+  const cget = (a, k) => an.step[a] && an.step[a].byClass && an.step[a].byClass[k];
+  $("#stepClassTable").innerHTML = `<thead><tr><th>Metric</th>${[0, 1].map(a => `<th class=n>${AXN[a]} small</th><th class=n>${AXN[a]} snaps</th>`).join("")}</tr></thead><tbody>${crow.map(([l, f]) => `<tr><td>${l}</td>${[0, 1].map(a => ["wiggle", "snap"].map(k => `<td class=n>${cget(a, k) ? f(cget(a, k).metrics) : "–"}</td>`).join("")).join("")}</tr>`).join("")}</tbody>`;
+  // build estimate (approximate)
+  const b = adv.build || {}; const bl = [];
+  if (b.hoverHz != null) bl.push(["Motor speed at hover", `${f0(b.hoverHz)} Hz${b.hzSource === "eRPM" ? " (from RPM telemetry)" : " (from gyro noise, rough)"}`]);
+  if (b.hoverHz != null) bl.push(["Prop class", b.hoverHz > 420 ? "Very fast: whoop / 2–2.5\" props" : b.hoverHz > 290 ? "Fast: 3–3.5\" props" : b.hoverHz > 185 ? "Typical 4–5\" props" : b.hoverHz > 150 ? "Slow: 6–7\" props or low-KV" : "Very slow: 7\"+ props or low-KV motors"]);
+  if (b.d50 != null) bl.push(["Response", `${f1(b.d50)} ms to 50% · ${b.power === "punchy" ? "punchy, high power-to-weight" : b.power === "lifter" ? "slow, lifter / cruiser style" : "typical freestyle"}`]);
+  if (b.snapMotor && b.snapMotor.median != null) bl.push(["Peak motor in snaps", `${f0(b.snapMotor.median)}% (median of ${b.snapMotor.events}) · aim for 65–85%`]);
+  $("#buildBox").innerHTML = bl.length ? `<h3>This quad (estimated)</h3><div class="scroll"><table><tbody>${bl.map(([k, v]) => `<tr><td>${esc(k)}</td><td class=n>${esc(v)}</td></tr>`).join("")}</tbody></table></div><p class="note">Estimates from the log, used to size the filter and PID advice. Treat the prop class as a rough guide.</p>` : "";
   $("#unpinBtn").disabled = !S.pinned; $("#pinNote").textContent = S.pinned ? `Dashed lines: pinned flight "${S.pinned.label}".` : "Pin a flight, change your tune, then load the next log to compare the curves.";
   renderNoiseTable(); renderMotors(); renderSetup();
   $("#selNote").textContent = an.range[0] === fl.range[0] && an.range[1] === fl.range[1] ? "Drag across the trace to pick a section. Scroll to zoom." : `Analysing ${f1(fl.t[an.range[0]])}–${f1(fl.t[an.range[1] - 1])} s only.`;
@@ -669,7 +701,7 @@ function drawVisible(anim) {
   const on = document.querySelector(".pane.on").id;
   const run = (key, dur, fn) => anim ? animate(key, dur, fn) : fn(1);
   if (on === "p-ov") run("ovStep", 1500, p => drawStep($("#ovStep"), [0, 1, 2], { p }));
-  if (on === "p-st") [0, 1, 2].forEach(a => run("stp" + a, 1200 + a * 200, p => drawStep($("#stp" + a), [a], { band: true, pinned: true, p })));
+  if (on === "p-st") { [0, 1, 2].forEach(a => run("stp" + a, 1200 + a * 200, p => drawStep($("#stp" + a), [a], { band: true, pinned: true, p }))); [0, 1, 2].forEach(a => run("stc" + a, 1200 + a * 200, p => drawStepClass($("#stc" + a), a, p))); }
   if (on === "p-nz") run("nz", 900, p => drawNoise(p));
   if (on === "p-fl") run("fl", 900, p => drawTrace(p));
   if (on === "p-mo") requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".bars .fl").forEach(b => b.style.width = b.dataset.w)));
