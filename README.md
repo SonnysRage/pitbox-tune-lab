@@ -64,7 +64,7 @@ Spotted the advice getting something wrong? Hit **Send feedback** in the app. It
 
 <img src="docs/images/replay.gif" alt="Holographic 3D replay of a flight" width="560">
 
-A holographic model of your quad replays the flight. Its attitude is rebuilt from the gyro, the props spin at each motor's real output, and the thrust beams change colour with load. Around it are an artificial horizon, motor gauges laid out in the quad's X shape, rotation-rate bars against your stick input, and a live oscilloscope. **Jump to worst moment** takes you straight to where the quad tracked worst, played at quarter speed.
+A holographic model of your quad replays the flight. Its attitude is rebuilt from the gyro, the props spin at each motor's real output, and the thrust beams change colour with load. Around it are an artificial horizon, motor gauges laid out in the quad's X shape, rotation-rate bars against your stick input, and a live oscilloscope. **Jump to worst moment** takes you straight to where the quad tracked worst, played at quarter speed. When propwash is detected after a throttle chop, dirty-air rings rise back up through the props, the frame shakes and a **PROPWASH** warning flashes. The **Propwash** button cycles through the worst events.
 
 ## Deep-dive views
 

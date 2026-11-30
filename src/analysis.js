@@ -311,7 +311,7 @@ const AN = (() => {
 
   // ---------- Propwash ----------
   function propwash(fl, s, e) {
-    const { throttle, fs, gyro, setpoint } = fl; const out = { events: 0, score: null, perAxis: [0, 0, 0] };
+    const { throttle, fs, gyro, setpoint } = fl; const out = { events: 0, score: null, perAxis: [0, 0, 0], list: [] };
     const win = Math.round(0.25 * fs); const look = Math.round(0.1 * fs);
     // error band-limited 20-90Hz-ish via highpass 15Hz on (gyro - setpoint)
     const errHP = [0, 1].map(a => { const err = new Float64Array(e - s); for (let i = s; i < e; i++) err[i - s] = gyro[a][i] - setpoint[a][i]; return highpass(err, fs, 15, 0, err.length); });
@@ -325,6 +325,7 @@ const AN = (() => {
         const vals = errHP.map(x => rms(x, j - s, j - s + win));
         sc.push((vals[0] / (base[0] + 1e-6) + vals[1] / (base[1] + 1e-6)) / 2);
         out.perAxis[0] += vals[0]; out.perAxis[1] += vals[1];
+        out.list.push({ i: j, e: j + win, rms: (vals[0] + vals[1]) / 2, ratio: sc[sc.length - 1] });
         out.events++; i = j + win;
       }
     }

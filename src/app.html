@@ -150,6 +150,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .prog{height:4px;background:rgba(255,255,255,.06);border-radius:2px;margin-top:12px;overflow:hidden}
 .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--roll),var(--yaw));box-shadow:var(--glow);transition:width .15s}
 .note{font-size:13px;color:var(--mute)}
+.pwchip{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid #ff2e97;border-radius:3px;color:#ff8cc6;font-weight:700;letter-spacing:.08em;text-shadow:0 0 8px #ff2e97;box-shadow:0 0 12px rgba(255,46,151,.45);animation:pwb .5s steps(2) infinite}
+@keyframes pwb{50%{opacity:.55}}
+.pwchip[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){.pwchip{animation:none}}
 .buildbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;border:1px solid var(--line);background:var(--glass);border-radius:6px;padding:10px 14px;margin:4px 0 22px}
 .buildbar b{color:#fff;font-size:14px}
 .buildbar label{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
@@ -285,13 +289,14 @@ details summary{cursor:pointer;color:var(--roll)}
         <canvas class="holo3d"></canvas><div class="nogl">3D replay needs WebGL — the readouts on the right still play.</div>
         <div class="lines"></div><div class="scanbar"></div>
         <i class="brk tl"></i><i class="brk tr"></i><i class="brk bl"></i><i class="brk br"></i>
-        <div class="hudtxt tl">Flight replay<br><b id="hTime">0.0 s</b><br><span id="hThr">Throttle 0%</span></div>
+        <div class="hudtxt tl">Flight replay<br><b id="hTime">0.0 s</b><br><span id="hThr">Throttle 0%</span><br><span class="pwchip" id="hPw" hidden>Propwash</span></div>
         <div class="hudtxt tr">Attitude from gyro<br><span id="hAtt">Roll 0° · Pitch 0°</span><br><span id="hSpd">1× speed</span></div>
         <div class="ctrl">
           <button class="pbtn" id="hPlay" aria-label="Pause replay"><svg width="14" height="14" viewBox="0 0 14 14" fill="#fff"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg></button>
           <input type="range" id="hScrub" aria-label="Replay position" min="0" max="1" step="0.01" value="0">
           <div class="seg" id="hSpeed"><button data-s="0.25" aria-pressed="false">¼×</button><button data-s="0.5" aria-pressed="false">½×</button><button data-s="1" aria-pressed="true">1×</button></div>
-          <button class="btn" id="hWorst">Jump to worst moment</button>
+          <button class="btn" id="hWorst">Worst moment</button>
+          <button class="btn" id="hPwBtn" hidden>Propwash</button>
         </div>
       </div>
       <div class="side">
@@ -499,6 +504,7 @@ async function runAnalysis(range) {
   busy(false);
   $("#empty").hidden = true; $("#report").hidden = false;
   if (!S.holoFor || S.holoFor !== S.fl) { S.holoFor = S.fl; RMAX = rateMax(); setupHolo(); }
+  if (H) { H.setPropwash(S.an.prop.list); const n = H.propwashEvents().length; $("#hPwBtn").hidden = !n; $("#hPwBtn").textContent = n ? `Propwash (${n})` : "Propwash"; S.pwIdx = -1; }
   renderAll();
 }
 // ---------- Pilot's build info + feedback ----------
@@ -567,6 +573,7 @@ function setupHolo() {
   }
   H.setFlight(fl);
   syncPlay();
+  $("#hPwBtn").onclick = () => { const ev = [...H.propwashEvents()]; if (!ev.length) return; ev.sort((a, b) => b.amt - a.amt); S.pwIdx = (S.pwIdx + 1) % ev.length; H.seek(Math.max(0, ev[S.pwIdx].t0 - 0.8)); H.setSpeed(0.25); $("#hSpeed").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.s === "0.25")); $("#hSpd").textContent = "¼× speed"; H.setPlay(true); syncPlay(); };
 }
 function syncPlay() { const p = H.isPlaying(); $("#hPlay").innerHTML = p ? PAUSE_SVG : PLAY_SVG; $("#hPlay").setAttribute("aria-label", p ? "Pause replay" : "Play replay"); }
 const rateMax = () => { const fl = S.fl; let m = 200; for (let a = 0; a < 3; a++) m = Math.max(m, AN.pct(Float64Array.from(fl.setpoint[a], Math.abs), 0.995)); return Math.min(2000, m); };
@@ -574,6 +581,7 @@ let RMAX = 600, lastUi = 0;
 function onSample(st, t) {
   if (!st || !S.fl) return;
   const now = performance.now(); if (now - lastUi < 30) return; lastUi = now;
+  $("#hPw").hidden = !(st.pw > 0);
   const fl = S.fl, i = st.i, [x, y, z, w] = st.q;
   // up and right vectors -> roll / pitch (degrees)
   const fy = -(2 * (y * z - w * x)), ry = 2 * (x * y + w * z), uy = 1 - 2 * (x * x + z * z);

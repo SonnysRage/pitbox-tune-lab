@@ -135,6 +135,17 @@ const HOLO = (() => {
     }
     motors.forEach((m, i) => { const l = label("M" + (i + 1), "#b8ffd6"); l.position.set(0, 0.55, 0); m.g.add(l); });
 
+    // propwash: dirty air rising back up through the props after a throttle chop
+    const washGeo = new THREE.TorusGeometry(0.45, 0.016, 6, 48);
+    const wash = motors.map(m => [0, 1, 2].map(k => { const r = new THREE.Mesh(washGeo, fillMat(PINK, 0)); r.rotation.x = Math.PI / 2; r.visible = false; m.g.add(r); return { r, ph: k / 3 }; }));
+    const wTag = (() => {
+      const c = document.createElement("canvas"); c.width = 256; c.height = 48; const x = c.getContext("2d");
+      x.font = "bold 26px Orbitron, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.shadowColor = "#ff2e97"; x.shadowBlur = 12; x.fillStyle = "#ff8cc6"; x.fillText("PROPWASH", 128, 24);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0 })); sp.scale.set(1.6, 0.3, 1); sp.position.y = 1.35; sp.visible = false; scene.add(sp); return sp;
+    })();
+    const pCol = new THREE.Color(CYAN), pPink = new THREE.Color(PINK), pBase = new THREE.Color(CYAN);
+    let pwLvl = 0;
+
     let W = 0, H = 0;
     function resize() { const r = canvas.parentElement.getBoundingClientRect(); if (r.width === W && r.height === H) return; W = r.width; H = r.height; renderer.setSize(W, H, false); camera.aspect = W / Math.max(1, H); camera.updateProjectionMatrix(); }
 
@@ -150,6 +161,24 @@ const HOLO = (() => {
       beam.material.uniforms.time.value = clock;
       for (let i = 0; i < PN; i++) { pp[i * 3 + 1] += pv[i] * dt; if (pp[i * 3 + 1] > 1.7) pp[i * 3 + 1] = -1.3; }
       pg.attributes.position.needsUpdate = true;
+      // ease the propwash effect in and out so it reads as a wave of turbulence
+      const pwT = state && state.pw ? state.pw : 0;
+      pwLvl += (pwT - pwLvl) * Math.min(1, dt * (pwT > pwLvl ? 10 : 3));
+      const pw = pwLvl > 0.02 ? pwLvl : 0;
+      for (const set of wash) for (const w of set) {
+        w.r.visible = pw > 0;
+        if (!pw) continue;
+        const u = (clock * 1.6 + w.ph) % 1; // 0 = below the motor, 1 = up through the prop
+        w.r.position.y = -1.1 + u * 1.45;
+        const sc = 0.55 + u * 0.9 + Math.sin(clock * 23 + w.ph * 9) * 0.05 * pw; w.r.scale.set(sc, sc, sc);
+        w.r.rotation.z = clock * 3 + w.ph * 6; w.r.rotation.y = Math.sin(clock * 17 + w.ph * 5) * 0.25 * pw;
+        w.r.material.opacity = Math.sin(u * Math.PI) * 0.55 * pw;
+        w.r.material.color.setHex(u > 0.6 ? AMBER : PINK);
+      }
+      wTag.visible = pw > 0.15; wTag.material.opacity = Math.min(1, pw * 1.4) * (0.75 + 0.25 * Math.sin(clock * 14));
+      pCol.copy(pBase).lerp(pPink, pw); parts.material.color.copy(pCol);
+      if (pw) for (let i = 0; i < PN; i++) { const x = pp[i * 3], z = pp[i * 3 + 2], a = dt * 2.5 * pw; pp[i * 3] = x * Math.cos(a) - z * Math.sin(a); pp[i * 3 + 2] = x * Math.sin(a) + z * Math.cos(a); pp[i * 3 + 1] += pv[i] * dt * 3 * pw; }
+      frame.position.set(pw ? (Math.random() - 0.5) * 0.03 * pw : 0, pw ? (Math.random() - 0.5) * 0.03 * pw : 0, pw ? (Math.random() - 0.5) * 0.03 * pw : 0);
       quad.position.y = Math.sin(clock * 1.4) * 0.05;
       if (state && state.q) { qTmp.set(state.q[0], state.q[1], state.q[2], state.q[3]); quad.quaternion.slerp(qTmp, Math.min(1, dt * 25)); }
       else { quad.rotation.set(Math.sin(clock * 0.7) * 0.18, clock * 0.35, Math.sin(clock * 0.5) * 0.14); }
@@ -175,15 +204,18 @@ const HOLO = (() => {
     let fl = null, att = null, play = !RM, speed = 1, tNow = 0, last = performance.now(), visible = true, raf = 0, ui = opts.ui || {};
     const io = new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible) loop(); }, { threshold: 0.01 }); io.observe(root);
 
+    let pwEv = [];
+    function setPropwash(list) { pwEv = (list || []).filter(e => e.rms > 5.5 && e.ratio > 1.4).map(e => ({ t0: fl.t[e.i], t1: fl.t[Math.min(fl.n - 1, e.e)], amt: Math.max(0.4, Math.min(1, (e.rms - 4) / 25)) })); }
+    function pwAt(t) { for (const e of pwEv) { if (t < e.t0 - 0.05) break; if (t <= e.t1 + 0.15) return e.amt; } return 0; }
     function setFlight(f, range) {
-      fl = f; att = buildAttitude(f); tNow = f.t[range ? range[0] : f.range[0]];
+      fl = f; att = buildAttitude(f); pwEv = []; tNow = f.t[range ? range[0] : f.range[0]];
       if (ui.scrub) { ui.scrub.min = 0; ui.scrub.max = f.t[f.n - 1].toFixed(2); ui.scrub.step = 0.01; }
       loop();
     }
     function sampleAt(t) {
       if (!att) return null; let lo = 0, hi = att.m - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (att.t[mid] < t) lo = mid + 1; else hi = mid; }
       const k = lo, i = att.idx[k];
-      return { k, i, q: [att.q[k * 4], att.q[k * 4 + 1], att.q[k * 4 + 2], att.q[k * 4 + 3]], motors: fl.motorPct.map(m => m[i]) };
+      return { k, i, q: [att.q[k * 4], att.q[k * 4 + 1], att.q[k * 4 + 2], att.q[k * 4 + 3]], motors: fl.motorPct.map(m => m[i]), pw: pwAt(t) };
     }
     function loop() {
       cancelAnimationFrame(raf);
@@ -202,7 +234,7 @@ const HOLO = (() => {
     }
     loop();
     return {
-      setFlight, seek: t => { tNow = t; if (RM) loop(); }, setPlay: p => { play = p; loop(); }, isPlaying: () => play, setSpeed: s => speed = s,
+      setFlight, setPropwash, propwashEvents: () => pwEv, seek: t => { tNow = t; if (RM) loop(); }, setPlay: p => { play = p; loop(); }, isPlaying: () => play, setSpeed: s => speed = s,
       time: () => tNow, worst: () => fl ? worstMoment(fl, fl.range) : 0, has3D: !!scene,
     };
   }
