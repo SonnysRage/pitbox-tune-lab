@@ -2016,9 +2016,16 @@ const FCUSB = (() => {
   // ---------- MSP client ----------
   function Client(transport) {
     const waiters = []; // {cmd, resolve, reject, timer}
-    const parser = Parser(fr => { const i = waiters.findIndex(w => w.cmd === fr.cmd); if (i < 0) return; const w = waiters.splice(i, 1)[0]; clearTimeout(w.timer); if (fr.err) w.reject(new Error(fr.crc ? "Checksum error" : `The flight controller rejected command ${fr.cmd}`)); else w.resolve(fr.payload); });
+    const parser = Parser(fr => { const i = waiters.findIndex(w => w.cmd === fr.cmd && (!w.match || !fr.payload || w.match(fr.payload))); if (i < 0) return; const w = waiters.splice(i, 1)[0]; clearTimeout(w.timer); if (fr.err) w.reject(new Error(fr.crc ? "Checksum error" : `The flight controller rejected command ${fr.cmd}`)); else w.resolve(fr.payload); });
     transport.onData = d => parser.push(d);
     let chain = Promise.resolve();
+    // send without queueing behind other requests (used to keep several flash reads in flight)
+    function direct(cmd, payload, timeout, match) {
+      return new Promise((resolve, reject) => {
+        const w = { cmd, match, resolve, reject, timer: setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) waiters.splice(i, 1); reject(new Error("timeout")); }, timeout) };
+        waiters.push(w); transport.write(encodeV2(cmd, payload)).catch(e => { clearTimeout(w.timer); const i = waiters.indexOf(w); if (i >= 0) waiters.splice(i, 1); reject(e); });
+      });
+    }
     function request(cmd, payload, timeout = 1500) {
       const run = () => new Promise((resolve, reject) => {
         const w = { cmd, resolve, reject, timer: setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) waiters.splice(i, 1); reject(new Error("timeout")); }, timeout) };
@@ -2055,15 +2062,37 @@ const FCUSB = (() => {
       if (comp !== 0) throw new Error("Compressed flash reads aren't supported");
       return p.slice(7, 7 + n);
     }
-    async function download(used, { onProgress, signal, chunk = 4096 } = {}) {
-      const out = new Uint8Array(used); let addr = 0; const t0 = performance.now();
-      while (addr < used) {
-        if (signal && signal.aborted) throw new Error("Download cancelled");
-        const want = Math.min(chunk, used - addr); const d = await readChunk(addr, want);
-        if (!d.length) break;
-        out.set(d.slice(0, used - addr), addr); addr += d.length;
-        if (onProgress) { const s = (performance.now() - t0) / 1000; onProgress(addr / used, addr / Math.max(s, 0.001), addr); }
+    // one flash read, matched to its reply by address so several can be in flight at once
+    async function pipedRead(addr, size) {
+      const q = new Uint8Array(7), dv = new DataView(q.buffer); dv.setUint32(0, addr, true); dv.setUint16(4, size, true);
+      const match = p => p.length >= 7 && new DataView(p.buffer, p.byteOffset, p.byteLength).getUint32(0, true) === addr;
+      let last; for (let k = 0; k < 6; k++) {
+        try { const p = await direct(MSP.DATAFLASH_READ, q, 3000, match); if (p[6] !== 0) throw new Error("Compressed flash reads aren't supported"); const n = new DataView(p.buffer, p.byteOffset, p.byteLength).getUint16(4, true); return p.slice(7, 7 + n); }
+        catch (e) { last = e; if (!/timeout|Checksum/.test(e.message)) throw e; }
       }
+      throw last;
+    }
+    async function download(used, { onProgress, signal, chunk = 4096, depth = 4 } = {}) {
+      const out = new Uint8Array(used); const t0 = performance.now();
+      const prog = a => { if (onProgress) { const s = (performance.now() - t0) / 1000; onProgress(a / used, a / Math.max(s, 0.001), a); } };
+      // first read tells us how much the flight controller sends per reply
+      const first = await readChunk(0, Math.min(chunk, used)); if (!first.length) return new Uint8Array(0);
+      out.set(first.slice(0, used), 0); let addr = first.length; const L = first.length; prog(addr);
+      const inflight = new Map(); let next = addr;
+      try {
+        while (addr < used) {
+          if (signal && signal.aborted) throw new Error("Download cancelled");
+          while (inflight.size < depth && next < used) { const a = next, p = pipedRead(a, Math.min(L, used - a)); p.catch(() => {}); inflight.set(a, p); next += L; }
+          const d = await inflight.get(addr); inflight.delete(addr);
+          if (!d.length) break;
+          out.set(d.slice(0, used - addr), addr);
+          const expect = Math.min(L, used - addr);
+          addr += d.length; prog(Math.min(addr, used));
+          if (d.length !== expect) { // short reply: drop the pipeline and carry on from where it really got to
+            await Promise.allSettled([...inflight.values()]); inflight.clear(); next = addr;
+          }
+        }
+      } finally { if (inflight.size) await Promise.allSettled([...inflight.values()]); }
       return out.slice(0, Math.min(addr, used));
     }
     async function erase(onWait) {
