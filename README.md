@@ -54,15 +54,23 @@ The advisor is careful about conflicts. If your D-term is already noisy it will 
 
 You can also tell it your **prop size, blade count and all-up weight** at the top of the report. Prop size overrides the RPM guess, and blade count picks the right RPM filter weights.
 
+| Small moves vs snaps | What it worked out about your quad |
+|---|---|
+| ![Step response split into small moves and snap moves](docs/images/snaps.jpg) | ![Estimated build: hover motor speed, props, response and peak motor use](docs/images/buildbox.jpg) |
+
 Thanks to Volker for these ideas.
 
 ## Feedback
 
 Spotted the advice getting something wrong? Hit **Send feedback** in the app. It opens a GitHub issue pre-filled with the flight's stats (build info, detected values, step response numbers and the advice it gave), and you can drag in the zipped log too. It's for making the detection and advice better, not for personal tuning help.
 
+<img src="docs/images/feedback.jpg" alt="Feedback form with the stats that get sent" width="440">
+
 ## 3D flight replay
 
-<img src="docs/images/replay.gif" alt="Holographic 3D replay of a flight" width="560">
+| Flight replay | Propwash detected |
+|---|---|
+| <img src="docs/images/replay.gif" alt="Holographic 3D replay of a flight" width="420"> | <img src="docs/images/propwash.gif" alt="Propwash rings rising through the props on the hologram" width="420"> |
 
 A holographic model of your quad replays the flight. Its attitude is rebuilt from the gyro, the props spin at each motor's real output, and the thrust beams change colour with load. Around it are an artificial horizon, motor gauges laid out in the quad's X shape, rotation-rate bars against your stick input, and a live oscilloscope. **Jump to worst moment** takes you straight to where the quad tracked worst, played at quarter speed. When propwash is detected after a throttle chop, dirty-air rings rise back up through the props, the frame shakes and a **PROPWASH** warning flashes. The **Propwash** button cycles through the worst events.
 
@@ -81,6 +89,8 @@ A holographic model of your quad replays the flight. Its attitude is rebuilt fro
 
 No need for Betaflight Configurator to get your logs off. Tap **Read quad**, plug the quad in by USB (props off, no battery needed) and pick it from the list. Tune Lab downloads the logs from the onboard flash over MSP, saves a copy of the `.BBL` file and analyses it straight away. It can also erase the flash afterwards, or restart an SD-card board as a USB drive.
 
+<img src="docs/images/usb.jpg" alt="Downloading logs from a flight controller over USB" width="480">
+
 - **Android:** Chrome or the installed web app, with a USB OTG adapter. The Android APK works too (it asks for USB permission the first time).
 - **Windows / Mac / Linux:** Chrome or Edge. Windows needs the flight controller's VCP driver, the same one Betaflight Configurator uses.
 - Firefox and Safari can't talk to USB devices.
@@ -97,7 +107,7 @@ No need for Betaflight Configurator to get your logs off. Tap **Read quad**, plu
    - Betaflight 2025.12+: tick *Gyro (unfiltered)* on the Blackbox tab.
    - Betaflight 4.3–4.5: `set debug_mode = GYRO_SCALED`.
 2. **Fly a 60–90 s pack** with snap rolls, flips, punch-outs and a few throttle chops.
-3. **Download the log** from the Blackbox tab (*Save flash to file* or *Mass Storage mode*).
+3. **Get the log off the quad:** tap **Read quad** in Tune Lab and plug it in by USB, or download it from Betaflight's Blackbox tab (*Save flash to file* or *Mass Storage mode*).
 4. **[Open Tune Lab](https://sonnysrage.github.io/pitbox-tune-lab/)** and drop the `.bbl` file in. Multi-flight files get a flight picker.
 5. **Read the headline, check the findings, paste the CLI patch.** Fly one pack, then compare.
 
@@ -114,7 +124,7 @@ No log handy? Click **Try a sample flight** on the start screen.
 
 ## Privacy
 
-Logs are decoded and analysed entirely inside your browser tab. Nothing is uploaded, there are no accounts, and there are no trackers.
+Logs are decoded and analysed entirely inside your browser tab. Nothing is uploaded, there are no accounts, and there are no trackers. The only time anything leaves your device is if you choose **Send feedback**, which opens a public GitHub issue you can review before posting.
 
 ## ⚠️ Safety and disclaimer
 
