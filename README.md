@@ -88,7 +88,7 @@ Logs are decoded and analysed entirely inside your browser tab. Nothing is uploa
 
 ## ⚠️ Safety and disclaimer
 
-The tuning advice comes from established tuning practice and has been calibrated against a set of public logs. **It is a guide, not a guarantee.** Wrong PID or filter settings can overheat motors and ESCs, cause flyaways or crashes, and damage property or hurt people.
+The tuning advice comes from established tuning practice and has been tested against 41 real flights from public logs (Betaflight 3.1 to 2025.12, plus EmuFlight). **It is a guide, not a guarantee.** Wrong PID or filter settings can overheat motors and ESCs, cause flyaways or crashes, and damage property or hurt people.
 
 - Back up your settings first (`diff all` in the CLI) so you can always go back.
 - **Change one thing per pack** and feel your motors after every flight.
@@ -96,6 +96,7 @@ The tuning advice comes from established tuning practice and has been calibrated
 - Fly in a safe place, within the law where you live.
 
 **Built-in safety limits:**
+- If the quad is vibrating badly (damaged prop, bent shaft, loose hardware), Tune Lab says **fix the hardware first** and holds back every gain increase.
 - No single increase bigger than **10% per pack**.
 - Increases stop at **30% above the first tune Tune Lab saw** for that quad. Going past that usually means a hardware problem, not a tuning one.
 - Logs below 1 kHz, or without unfiltered gyro, can't show motor noise. From those logs Tune Lab **never suggests more D or less filtering**, only reductions.
