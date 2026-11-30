@@ -56,7 +56,9 @@ const ADV = (() => {
     const power = d50 == null ? null : d50 <= 10 ? "punchy" : d50 >= 16 ? "lifter" : "normal";
     // motor speed at hover from eRPM (only trusted source for filter targets)
     const hoverHz = an.build && an.build.hzSource === "eRPM" ? an.build.hoverHz : null;
-    const fastProps = hoverHz != null && hoverHz > 290, slowProps = hoverHz != null && hoverHz < 150;
+    // the pilot's own prop size beats the RPM estimate
+    const ub = opts.build || {}; const uProp = +ub.prop || null, uBlades = +ub.blades || null;
+    const fastProps = uProp ? uProp <= 3.5 : hoverHz != null && hoverHz > 290, slowProps = uProp ? uProp >= 6 : hoverHz != null && hoverHz < 150;
     const ffCut = [false, false, false];
     for (const a of [0, 1, 2]) {
       const st = an.step[a]; if (!st) continue;
@@ -173,9 +175,9 @@ const ADV = (() => {
 
     // RPM filter harmonic weights (advice only: blade count can't be read reliably from a log)
     const wts = cfg.rpmWeights;
-    if (rpmOn && wts && wts.length === 3 && wts.every(w => w === 100) && noiseKnown && worstG <= 2 && (worstU == null || worstU < 15) && !(motorPeak && worstU != null && worstU > 10)) {
-      const h = an.harmonics; const hint = h && h.blades ? ` The log hints at ${h.blades}-blade props (strongest motor harmonic is the ${h.blades === 3 ? "3rd" : "2nd"}), but that guess is unreliable, so go by what's actually on the quad.` : "";
-      add({ severity: "low", area: "Filters", title: "Free latency: weight the RPM filter harmonics", detail: `The RPM filter is running all three harmonics at full strength (rpm_filter_weights = 100,100,100). On a clean quad you can relax the harmonics your props don't excite and win back a little filter delay.` + hint, actions: ["Tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,30,80 (tri) or 100,80,0 (two-blade) instead.", "Not in the patch: pick the line that matches your props, paste it, then check motor temps after a hover."] });
+    if (rpmOn && uBlades !== 4 && wts && wts.length === 3 && wts.every(w => w === 100) && noiseKnown && worstG <= 2 && (worstU == null || worstU < 15) && !(motorPeak && worstU != null && worstU > 10)) {
+      const h = an.harmonics; const hint = uBlades ? "" : h && h.blades ? ` The log hints at ${h.blades}-blade props (strongest motor harmonic is the ${h.blades === 3 ? "3rd" : "2nd"}), but that guess is unreliable, so go by what's actually on the quad.` : "";
+      add({ severity: "low", area: "Filters", title: "Free latency: weight the RPM filter harmonics", detail: `The RPM filter is running all three harmonics at full strength (rpm_filter_weights = 100,100,100). On a clean quad you can relax the harmonics your props don't excite and win back a little filter delay.` + hint, actions: uBlades === 3 ? ["Your tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Slightly bent bells or props: use 100,30,80 instead.", "Not in the patch: paste it yourself, then check motor temps after a hover."] : uBlades === 2 ? ["Your two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,80,0 instead.", "Not in the patch: paste it yourself, then check motor temps after a hover."] : ["Tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,30,80 (tri) or 100,80,0 (two-blade) instead.", "Not in the patch: pick the line that matches your props, paste it, then check motor temps after a hover."] });
     }
 
     if (fixedPk) {
@@ -311,7 +313,7 @@ const ADV = (() => {
 
     return {
       fw, scores: { overall, tracking: trackScore, noise: noiseScore, propwash: propScore, motors: motorScore },
-      build: { hoverHz: an.build ? an.build.hoverHz : null, hzSource: an.build ? an.build.hzSource : null, size: an.build ? an.build.size : null, d50, power, snapMotor: smu || null, masterStep: mm },
+      build: { user: { prop: uProp, blades: uBlades, auw: +ub.auw || null }, hoverHz: an.build ? an.build.hoverHz : null, hzSource: an.build ? an.build.hzSource : null, size: an.build ? an.build.size : null, d50, power, snapMotor: smu || null, masterStep: mm },
       findings, dataQuality: dq, mult, confidence: conf, noiseKnown, capped, hwProblem, pidTable: pidCli.table, cli: allCli, logCli, pidMode: pidCli.mode,
     };
   }

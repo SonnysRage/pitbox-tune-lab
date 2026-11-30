@@ -52,7 +52,13 @@ The advisor is careful about conflicts. If your D-term is already noisy it will 
 - **Master multiplier** from peak motor use in clean snap rolls and flips (aim for 65–85%).
 - **RPM filter weights** suggestions for two- and three-blade props on clean quads (advice only, never in the patch).
 
+You can also tell it your **prop size, blade count and all-up weight** at the top of the report. Prop size overrides the RPM guess, and blade count picks the right RPM filter weights.
+
 Thanks to Volker for these ideas.
+
+## Feedback
+
+Spotted the advice getting something wrong? Hit **Send feedback** in the app. It opens a GitHub issue pre-filled with the flight's stats (build info, detected values, step response numbers and the advice it gave), and you can drag in the zipped log too. It's for making the detection and advice better, not for personal tuning help.
 
 ## 3D flight replay
 

@@ -164,6 +164,21 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .prog{height:4px;background:rgba(255,255,255,.06);border-radius:2px;margin-top:12px;overflow:hidden}
 .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--roll),var(--yaw));box-shadow:var(--glow);transition:width .15s}
 .note{font-size:13px;color:var(--mute)}
+.buildbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;border:1px solid var(--line);background:var(--glass);border-radius:6px;padding:10px 14px;margin:4px 0 22px}
+.buildbar b{color:#fff;font-size:14px}
+.buildbar label{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+.buildbar select,.buildbar input,.fb select,.fb textarea{background:var(--code);border:1px solid var(--line);border-radius:4px;height:34px;padding:0 8px}
+.buildbar input{width:84px}
+.buildbar .note{flex:1 1 220px}
+.buildbar .btn{margin-left:auto}
+.fb{max-width:640px;width:calc(100% - 24px);background:#081019;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:22px;box-shadow:0 0 40px rgba(57,255,136,.15)}
+.fb::backdrop{background:rgba(0,0,0,.7)}
+.fb h2{margin:0 0 6px;font-size:20px;color:#fff}
+.fb label{display:block;font-size:14px;color:var(--mute);margin:14px 0 6px}
+.fb select{width:100%}
+.fb textarea{width:100%;height:96px;padding:8px;resize:vertical}
+.fb pre{max-height:180px;overflow:auto;background:var(--code);color:var(--codeInk);font-size:12px;padding:10px;border-radius:4px;margin:0;white-space:pre-wrap}
+.fb .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 .err{color:var(--bad);font-weight:500}
 .sample{font-size:12px;background:var(--pitch);color:#fff;border-radius:3px;padding:1px 6px;font-weight:700;box-shadow:0 0 10px rgba(255,46,151,.6)}
 details summary{cursor:pointer;color:var(--roll)}
@@ -270,6 +285,14 @@ details summary{cursor:pointer;color:var(--roll)}
         <p id="headSub"></p>
       </div>
       <div class="scores" id="scores"></div>
+    </div>
+    <div class="buildbar" id="buildBar">
+      <b>Your quad</b>
+      <label>Props <select id="bProp" aria-label="Prop size"><option value="">Auto</option><option value="1.6">1.6–2" whoop</option><option value="2.5">2.5"</option><option value="3">3"</option><option value="3.5">3.5"</option><option value="4">4"</option><option value="5">5"</option><option value="6">6"</option><option value="7">7"</option><option value="8">8"</option><option value="10">10"+</option></select></label>
+      <label>Blades <select id="bBlades" aria-label="Blades per prop"><option value="">Auto</option><option value="2">2</option><option value="3">3</option><option value="4">4+</option></select></label>
+      <label>All-up weight <input id="bAuw" type="number" min="10" max="10000" step="1" inputmode="numeric" placeholder="grams" aria-label="All-up weight in grams"> g</label>
+      <span class="note">Optional. Fits the filter and RPM advice to your build. Saved for this quad in this browser.</span>
+      <button class="btn" id="fbBtn">Send feedback</button>
     </div>
     <section class="holo" aria-label="Flight replay">
       <div class="stage" id="stage">
@@ -387,6 +410,18 @@ details summary{cursor:pointer;color:var(--roll)}
   </section>
 </main>
 <footer class="wrap note" style="padding-block:28px 40px;border-top:1px solid var(--line);margin-top:20px">PitBox Tune Lab is free software under the GPL-3.0 licence, provided without warranty. Blackbox decoding is based on Betaflight Blackbox Explorer (GPL-3.0). Not affiliated with Betaflight or PIDtoolbox. <a href="https://github.com/SonnysRage/pitbox-tune-lab" style="color:var(--roll)">Source code</a></footer>
+<dialog class="fb" id="fbDlg" aria-labelledby="fbTitle">
+  <h2 id="fbTitle">Help improve PitBox Tune Lab</h2>
+  <p class="note" style="margin:0">This sends this flight's stats to the developer so the detection and advice get better. It isn't a way to get tuning help, and you won't get a personal tune back.</p>
+  <label for="fbRate">How did the advice look?</label>
+  <select id="fbRate"><option>Spot on</option><option>Mostly right</option><option>Something was off</option><option>Way off</option></select>
+  <label for="fbText">What looked wrong, or what would you change? (optional)</label>
+  <textarea id="fbText" placeholder="e.g. it called my 3.5&quot; a 5&quot;, or the D advice didn't match how it flies"></textarea>
+  <label>Stats that get sent (always included)</label>
+  <pre id="fbPrev"></pre>
+  <p class="note">Opens a public GitHub issue (free GitHub account needed). To include the log, drag it into the issue. GitHub won't take .bbl files directly, so zip it first. Issues are public, so don't attach a log with GPS data from near your home.</p>
+  <div class="row"><button class="btn pri" id="fbGo">Open GitHub issue</button><button class="btn" id="fbCopy">Copy stats</button><button class="btn" id="fbCancel">Cancel</button><span class="note" id="fbNote"></span></div>
+</dialog>
 <div class="busy" id="busy"><div><svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="r1" cx="42" cy="42" r="38" fill="none" stroke="#39ff88" stroke-width="3" stroke-dasharray="60 180" stroke-linecap="round"/><circle class="r2" cx="42" cy="42" r="28" fill="none" stroke="#ff2e97" stroke-width="3" stroke-dasharray="40 136" stroke-linecap="round"/><circle cx="42" cy="42" r="4" fill="#38e1ff"/></svg><b id="busyT">Decoding log…</b><div class="prog"><i id="busyP"></i></div></div></div>
 
 <script>/* ============================================================
@@ -1248,7 +1283,9 @@ const ADV = (() => {
     const power = d50 == null ? null : d50 <= 10 ? "punchy" : d50 >= 16 ? "lifter" : "normal";
     // motor speed at hover from eRPM (only trusted source for filter targets)
     const hoverHz = an.build && an.build.hzSource === "eRPM" ? an.build.hoverHz : null;
-    const fastProps = hoverHz != null && hoverHz > 290, slowProps = hoverHz != null && hoverHz < 150;
+    // the pilot's own prop size beats the RPM estimate
+    const ub = opts.build || {}; const uProp = +ub.prop || null, uBlades = +ub.blades || null;
+    const fastProps = uProp ? uProp <= 3.5 : hoverHz != null && hoverHz > 290, slowProps = uProp ? uProp >= 6 : hoverHz != null && hoverHz < 150;
     const ffCut = [false, false, false];
     for (const a of [0, 1, 2]) {
       const st = an.step[a]; if (!st) continue;
@@ -1365,9 +1402,9 @@ const ADV = (() => {
 
     // RPM filter harmonic weights (advice only: blade count can't be read reliably from a log)
     const wts = cfg.rpmWeights;
-    if (rpmOn && wts && wts.length === 3 && wts.every(w => w === 100) && noiseKnown && worstG <= 2 && (worstU == null || worstU < 15) && !(motorPeak && worstU != null && worstU > 10)) {
-      const h = an.harmonics; const hint = h && h.blades ? ` The log hints at ${h.blades}-blade props (strongest motor harmonic is the ${h.blades === 3 ? "3rd" : "2nd"}), but that guess is unreliable, so go by what's actually on the quad.` : "";
-      add({ severity: "low", area: "Filters", title: "Free latency: weight the RPM filter harmonics", detail: `The RPM filter is running all three harmonics at full strength (rpm_filter_weights = 100,100,100). On a clean quad you can relax the harmonics your props don't excite and win back a little filter delay.` + hint, actions: ["Tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,30,80 (tri) or 100,80,0 (two-blade) instead.", "Not in the patch: pick the line that matches your props, paste it, then check motor temps after a hover."] });
+    if (rpmOn && uBlades !== 4 && wts && wts.length === 3 && wts.every(w => w === 100) && noiseKnown && worstG <= 2 && (worstU == null || worstU < 15) && !(motorPeak && worstU != null && worstU > 10)) {
+      const h = an.harmonics; const hint = uBlades ? "" : h && h.blades ? ` The log hints at ${h.blades}-blade props (strongest motor harmonic is the ${h.blades === 3 ? "3rd" : "2nd"}), but that guess is unreliable, so go by what's actually on the quad.` : "";
+      add({ severity: "low", area: "Filters", title: "Free latency: weight the RPM filter harmonics", detail: `The RPM filter is running all three harmonics at full strength (rpm_filter_weights = 100,100,100). On a clean quad you can relax the harmonics your props don't excite and win back a little filter delay.` + hint, actions: uBlades === 3 ? ["Your tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Slightly bent bells or props: use 100,30,80 instead.", "Not in the patch: paste it yourself, then check motor temps after a hover."] : uBlades === 2 ? ["Your two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,80,0 instead.", "Not in the patch: paste it yourself, then check motor temps after a hover."] : ["Tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,30,80 (tri) or 100,80,0 (two-blade) instead.", "Not in the patch: pick the line that matches your props, paste it, then check motor temps after a hover."] });
     }
 
     if (fixedPk) {
@@ -1503,7 +1540,7 @@ const ADV = (() => {
 
     return {
       fw, scores: { overall, tracking: trackScore, noise: noiseScore, propwash: propScore, motors: motorScore },
-      build: { hoverHz: an.build ? an.build.hoverHz : null, hzSource: an.build ? an.build.hzSource : null, size: an.build ? an.build.size : null, d50, power, snapMotor: smu || null, masterStep: mm },
+      build: { user: { prop: uProp, blades: uBlades, auw: +ub.auw || null }, hoverHz: an.build ? an.build.hoverHz : null, hzSource: an.build ? an.build.hzSource : null, size: an.build ? an.build.size : null, d50, power, snapMotor: smu || null, masterStep: mm },
       findings, dataQuality: dq, mult, confidence: conf, noiseKnown, capped, hwProblem, pidTable: pidCli.table, cli: allCli, logCli, pidMode: pidCli.mode,
     };
   }
@@ -1867,12 +1904,49 @@ async function runAnalysis(range) {
   let baseline = null; try { baseline = JSON.parse(localStorage.getItem(bKey) || "null"); } catch (e) {}
   if (!baseline) { baseline = S.fl.cfg.pids.map(p => ({ P: p.P, I: p.I, D: p.D, F: p.F })); try { localStorage.setItem(bKey, JSON.stringify(baseline)); } catch (e) {} }
   S.bKey = bKey;
-  S.adv = ADV.advise(S.fl, S.an, { baseline });
+  S.uKey = "tunelab.build." + (S.fl.craft || "unnamed") + "|" + (S.fl.board || "");
+  let ub = {}; try { ub = JSON.parse(localStorage.getItem(S.uKey) || "{}") || {}; } catch (e) {}
+  $("#bProp").value = ub.prop || ""; $("#bBlades").value = ub.blades || ""; $("#bAuw").value = ub.auw || "";
+  S.adv = ADV.advise(S.fl, S.an, { baseline, build: ub });
   busy(false);
   $("#empty").hidden = true; $("#report").hidden = false;
   if (!S.holoFor || S.holoFor !== S.fl) { S.holoFor = S.fl; RMAX = rateMax(); setupHolo(); }
   renderAll();
 }
+// ---------- Pilot's build info + feedback ----------
+function userBuild() { const v = id => $(id).value.trim(); const auw = +v("#bAuw"); return { prop: v("#bProp") || null, blades: v("#bBlades") || null, auw: auw >= 10 && auw <= 10000 ? Math.round(auw) : null }; }
+function onBuildChange() {
+  if (!S.an) return; const ub = userBuild(); try { localStorage.setItem(S.uKey, JSON.stringify(ub)); } catch (e) {}
+  let baseline = null; try { baseline = JSON.parse(localStorage.getItem(S.bKey) || "null"); } catch (e) {}
+  S.adv = ADV.advise(S.fl, S.an, { baseline, build: ub }); renderAll();
+}
+["#bProp", "#bBlades", "#bAuw"].forEach(id => $(id).addEventListener("change", onBuildChange));
+function fbStats() {
+  const { fl, an, adv } = S, c = fl.cfg, b = adv.build || {}, u = userBuild(), r = (x, d = 0) => x == null || isNaN(x) ? "–" : (+x).toFixed(d);
+  const L = [];
+  L.push("### Build (from pilot)", `Props: ${u.prop ? u.prop + '"' : "not given"} · Blades: ${u.blades || "not given"} · AUW: ${u.auw ? u.auw + " g" : "not given"}`, "");
+  L.push("### Log", `Firmware: ${fl.fwString} · Board: ${fl.board || "–"}`, `Logging: ${r(fl.fs)} Hz · PID loop: ${r(fl.pidHz)} Hz · Unfiltered gyro: ${fl.unfiltSource ? "yes" : "no"} · Bidir DShot: ${c.dshotBidir === 1 ? "yes" : "no"} · Analysed: ${r((S.an.range ? (S.an.range[1] - S.an.range[0]) : fl.n) / fl.fs)} s`, `Sliders: ${c.simplified ? `master ${c.sliders.master} / PI ${c.sliders.pi} / D ${c.sliders.d} / FF ${c.sliders.ff} / D-max ${c.sliders.dmax ?? "–"} · gyro filter ${c.sliders.gyroMult ?? "off"} · D-term filter ${c.sliders.dtermMult ?? "off"}` : "off"}`, `PIDs (P/I/D/F): ${c.pids.map((p, i) => ["R", "P", "Y"][i] + " " + [p.P, p.I, p.D, p.F].join("/")).join(" · ")}`, "");
+  L.push("### Detected", `Hover motor: ${r(b.hoverHz)} Hz (${b.hzSource || "–"}) · size guess: ${b.size || "–"}`, `Response: ${r(b.d50, 1)} ms to 50% · class: ${b.power || "–"}`, `Snap motor peak: ${b.snapMotor && b.snapMotor.median != null ? r(b.snapMotor.median) + "% median of " + b.snapMotor.events : "–"}`, `Noise: gyro HF ${an.noise.gyroHF.map(x => r(x, 1)).join("/")} · unfiltered HF ${an.noise.unfiltHF ? an.noise.unfiltHF.map(x => r(x, 1)).join("/") : "–"}`, `Scores: overall ${r(adv.scores.overall)} · tracking ${r(adv.scores.tracking)} · noise ${r(adv.scores.noise)} · propwash ${r(adv.scores.propwash)} · motors ${r(adv.scores.motors)}`, "");
+  L.push("### Step response (n · overshoot % · bounce % · 50% ms · settle ms)");
+  [0, 1, 2].forEach(a => { const st = an.step[a]; if (!st) return; const row = (lab, m, n) => `${["Roll", "Pitch", "Yaw"][a]} ${lab}: ${n} · ${r(m.overshoot)} · ${r(m.bounce)} · ${r(m.delay50, 1)} · ${r(m.settleMs)}`; L.push(row("all", st.metrics, st.n)); for (const k of ["wiggle", "medium", "snap"]) if (st.byClass && st.byClass[k]) L.push(row(k, st.byClass[k].metrics, st.byClass[k].n)); });
+  L.push("", "### Advice", ...adv.findings.map(f => `- [${f.severity}] ${f.title}`));
+  if (adv.cli.length) L.push("", "Patch:", "```", ...adv.cli.filter(l => !l.startsWith("#")), "```");
+  return L.join("\n");
+}
+const FB_REPO = "https://github.com/SonnysRage/pitbox-tune-lab/issues/new";
+$("#fbBtn").addEventListener("click", () => { $("#fbPrev").textContent = fbStats(); $("#fbNote").textContent = ""; $("#fbDlg").showModal(); });
+$("#fbCancel").addEventListener("click", () => $("#fbDlg").close());
+$("#fbCopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText(fbStats()); $("#fbNote").textContent = "Copied"; } catch (e) { $("#fbNote").textContent = "Couldn't copy. Select the text above instead."; } });
+$("#fbGo").addEventListener("click", async () => {
+  const stats = fbStats(), rate = $("#fbRate").value, txt = $("#fbText").value.trim();
+  const head = `**Advice rating:** ${rate}\n\n${txt ? txt + "\n\n" : ""}`;
+  const title = `Feedback: ${rate} · ${S.fl.fwString.split(" (")[0]}${userBuild().prop ? " · " + userBuild().prop + '"' : ""}`;
+  let body = head + stats + "\n\n_Log: drag the zipped log file here to attach it (optional)._";
+  if (encodeURIComponent(body).length > 7000) { try { await navigator.clipboard.writeText(stats); } catch (e) {} body = head + "_The stats were too long for the link and have been copied to your clipboard. Paste them here, then drag in the zipped log if you like._"; }
+  window.open(FB_REPO + "?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body), "_blank", "noopener");
+  $("#fbDlg").close();
+});
+
 function showEmpty() { $("#empty").hidden = false; $("#report").hidden = true; }
 
 function typeCli(html) {
@@ -2094,7 +2168,8 @@ function renderAll() {
   // build estimate (approximate)
   const b = adv.build || {}; const bl = [];
   if (b.hoverHz != null) bl.push(["Motor speed at hover", `${f0(b.hoverHz)} Hz${b.hzSource === "eRPM" ? " (from RPM telemetry)" : " (from gyro noise, rough)"}`]);
-  if (b.hoverHz != null) bl.push(["Prop class", b.hoverHz > 420 ? "Very fast: whoop / 2–2.5\" props" : b.hoverHz > 290 ? "Fast: 3–3.5\" props" : b.hoverHz > 185 ? "Typical 4–5\" props" : b.hoverHz > 150 ? "Slow: 6–7\" props or low-KV" : "Very slow: 7\"+ props or low-KV motors"]);
+  if (b.user && b.user.prop) bl.push(["Props", `${b.user.prop}"${b.user.blades ? " · " + (b.user.blades == 4 ? "4+" : b.user.blades) + "-blade" : ""} (from you)`]);
+  else if (b.hoverHz != null) bl.push(["Prop class", b.hoverHz > 420 ? "Very fast: whoop / 2–2.5\" props" : b.hoverHz > 290 ? "Fast: 3–3.5\" props" : b.hoverHz > 185 ? "Typical 4–5\" props" : b.hoverHz > 150 ? "Slow: 6–7\" props or low-KV" : "Very slow: 7\"+ props or low-KV motors"]);
   if (b.d50 != null) bl.push(["Response", `${f1(b.d50)} ms to 50% · ${b.power === "punchy" ? "punchy, high power-to-weight" : b.power === "lifter" ? "slow, lifter / cruiser style" : "typical freestyle"}`]);
   if (b.snapMotor && b.snapMotor.median != null) bl.push(["Peak motor in snaps", `${f0(b.snapMotor.median)}% (median of ${b.snapMotor.events}) · aim for 65–85%`]);
   $("#buildBox").innerHTML = bl.length ? `<h3>This quad (estimated)</h3><div class="scroll"><table><tbody>${bl.map(([k, v]) => `<tr><td>${esc(k)}</td><td class=n>${esc(v)}</td></tr>`).join("")}</tbody></table></div><p class="note">Estimates from the log, used to size the filter and PID advice. Treat the prop class as a rough guide.</p>` : "";
