@@ -436,6 +436,7 @@ details summary{cursor:pointer;color:var(--roll)}
   <p class="note" id="usbStatus" aria-live="polite"></p>
   <div class="row">
     <button class="btn pri" id="usbConnect">Connect</button>
+    <button class="btn" id="usbAlt" hidden>Not in the list? Try USB mode</button>
     <button class="btn pri" id="usbGet" hidden>Download &amp; analyse</button>
     <button class="btn" id="usbMsc" hidden>Open as USB drive</button>
     <button class="btn danger" id="usbErase" hidden>Erase logs</button>
@@ -582,7 +583,7 @@ const U = { conn: null, sum: null, info: null, abort: null };
 if (FCUSB.supported() || window.Capacitor) { $("#usbBtn").hidden = false; $("#usbBtn2").hidden = false; }
 const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
 function usbState(st) { // idle | connected | busy
-  $("#usbConnect").hidden = st !== "idle"; const c = st === "connected";
+  $("#usbConnect").hidden = st !== "idle"; $("#usbAlt").hidden = st !== "idle" || FCUSB.isAndroid || !FCUSB.hasUSB || !FCUSB.hasSerial; const c = st === "connected";
   const fl = U.sum && U.sum.supported;
   $("#usbGet").hidden = !(c && fl && U.sum.used > 0); $("#usbSaveRow").hidden = !(c && fl && U.sum.used > 0);
   $("#usbErase").hidden = !(c && fl && U.sum.used > 0); $("#usbMsc").hidden = !c;
@@ -603,10 +604,12 @@ function openUsb() {
 $("#usbBtn").onclick = $("#usbBtn2").onclick = openUsb;
 $("#usbClose").onclick = async () => { if (U.abort) { U.abort.abort(); return; } await usbDisconnect(); $("#usbInfo").hidden = true; $("#usbDlg").close(); };
 $("#usbDlg").addEventListener("cancel", e => { if (U.abort) e.preventDefault(); });
-$("#usbConnect").onclick = async () => {
+$("#usbConnect").onclick = () => usbConnect();
+$("#usbAlt").onclick = () => usbConnect("usb");
+async function usbConnect(mode) {
   $("#usbStatus").textContent = FCUSB.isAndroid ? "Pick your flight controller in the list…" : "Pick your flight controller in the list. On Windows it's usually called something like \"STM32 Virtual ComPort (COM5)\".";
   try {
-    U.conn = await FCUSB.connect(); U.conn.transport.onClose = () => { U.conn = null; $("#usbStatus").textContent = "The quad was disconnected."; usbState("idle"); };
+    U.conn = await FCUSB.connect(mode); U.conn.transport.onClose = () => { U.conn = null; $("#usbStatus").textContent = "The quad was disconnected."; usbState("idle"); };
     $("#usbStatus").textContent = "Talking to the flight controller…";
     U.info = await U.conn.client.info(); U.sum = await U.conn.client.summary();
     const i = U.info, s = U.sum;
@@ -618,8 +621,8 @@ $("#usbConnect").onclick = async () => {
     $("#usbInfo").innerHTML = `<b>${esc(i.name || "Unnamed quad")}</b> · ${esc(fw)} · ${esc(i.board || "")}<br>${fl}`; $("#usbInfo").hidden = false;
     $("#usbStatus").textContent = s.supported && s.used ? "Reading over USB usually runs at 50–300 KB/s, so a full flash can take a few minutes." : "";
     usbState("connected");
-  } catch (e) { await usbDisconnect(); $("#usbStatus").textContent = usbErr(e); usbState("idle"); }
-};
+  } catch (e) { await usbDisconnect(); $("#usbStatus").textContent = (mode === "usb" && e && e.name === "NotFoundError") ? "Nothing picked in USB mode either. Can you tell me what Chrome's list showed for each button (empty, or which names)?" : usbErr(e); usbState("idle"); }
+}
 $("#usbGet").onclick = async () => {
   if (!U.conn || !U.sum) return; usbState("busy"); $("#usbProgW").hidden = false; $("#usbProg").style.width = "0";
   U.abort = new AbortController(); const t0 = performance.now();

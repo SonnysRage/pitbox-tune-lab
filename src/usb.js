@@ -109,7 +109,11 @@ const FCUSB = (() => {
     return t;
   }
   // Android Chrome has WebUSB but no USB serial; desktop Chrome/Edge use Web Serial (the OS driver owns the port)
-  async function openTransport() { if (hasUSB && (isAndroid || !hasSerial)) return openWebUSB(); if (hasSerial) return openSerial(); throw new Error("This browser can't talk to USB devices. Use Chrome or Edge."); }
+  async function openTransport(mode) {
+    if (mode === "usb") { if (!hasUSB) throw new Error("This browser has no WebUSB."); return openWebUSB(); }
+    if (mode === "serial") { if (!hasSerial) throw new Error("This browser has no Web Serial."); return openSerial(); }
+    if (hasUSB && (isAndroid || !hasSerial)) return openWebUSB(); if (hasSerial) return openSerial(); throw new Error("This browser can't talk to USB devices. Use Chrome or Edge.");
+  }
 
   // ---------- MSP client ----------
   function Client(transport) {
@@ -173,7 +177,7 @@ const FCUSB = (() => {
     return { request, info, summary, download, erase, rebootMSC, close: () => transport.close() };
   }
 
-  async function connect() { const t = await openTransport(); try { return { client: Client(t), transport: t }; } catch (e) { await t.close(); throw e; } }
+  async function connect(mode) { const t = await openTransport(mode); try { return { client: Client(t), transport: t }; } catch (e) { await t.close(); throw e; } }
   return { supported, isAndroid, hasUSB, hasSerial, connect, Client, encodeV2, Parser, MSP };
 })();
 if (typeof module !== "undefined") module.exports = FCUSB;
