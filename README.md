@@ -166,6 +166,8 @@ PitBox Tune Lab © 2026 SonnysRage, released under the **[GNU GPL v3.0](LICENSE)
 - Uses [three.js](https://threejs.org) (MIT) and the Orbitron, Chakra Petch and JetBrains Mono fonts (SIL OFL).
 - The bundled sample flight is test data from [ilya-epifanov/fc-blackbox](https://github.com/ilya-epifanov/fc-blackbox) (MIT).
 
+Thanks to Volker.
+
 Full details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Betaflight and PIDtoolbox are named only to describe compatibility. This project is not affiliated with or endorsed by either.
