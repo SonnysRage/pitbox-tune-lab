@@ -186,6 +186,14 @@ const AN = (() => {
     return { freq, amp, db: amp.map(a => 20 * Math.log10(a + 1e-6)), N, windows: cnt };
   }
 
+  /** mean and peak PSD (dB) of a Welch spectrum between lo and hi Hz */
+  function bandDb(sp, lo, hi) {
+    if (!sp || sp.freq.length < 2) return null;
+    const df = sp.freq[1]; let sum = 0, n = 0, mx = -Infinity, mf = 0;
+    for (let k = 0; k < sp.freq.length; k++) { const f = sp.freq[k]; if (f < lo || f > hi) continue; const v = 10 * Math.log10(sp.amp[k] * sp.amp[k] / 2 / df + 1e-12); sum += v; n++; if (v > mx) { mx = v; mf = f; } }
+    return n ? { mean: sum / n, max: mx, maxF: mf } : null;
+  }
+
   /** Throttle (or time) vs frequency matrix */
   function heatmap(x, throttle, fs, s, e, opts = {}) {
     const N = opts.N || fftSizeFor(fs), w = hann(N), hop = N >> 2, bins = N >> 1, tb = opts.tbins || 50;
@@ -414,6 +422,10 @@ const AN = (() => {
       unfiltHF: fl.gyroUnfilt ? ax.map(a => hf(fl.gyroUnfilt[a])) : null,
       dtermHF: ax.map(a => fl.pidD[a] ? hf(fl.pidD[a]) : null),
       unfiltLow: fl.gyroUnfilt ? ax.map(a => bandEnergy(res.spec.unfilt[a], 20, 80)) : null,
+      // power spectral density in dB ((deg/s)^2/Hz) over 100-500 Hz, the way PIDtoolbox / Blackbox Explorer read noise
+      gyroDb: ax.map(a => bandDb(res.spec.gyro[a], 100, 500)),
+      dtermDb: ax.map(a => res.spec.dterm[a] ? bandDb(res.spec.dterm[a], 100, 500) : null),
+      unfiltDb: fl.gyroUnfilt ? ax.map(a => bandDb(res.spec.unfilt[a], 100, 500)) : null,
     };
     res.filterAttenuation = fl.gyroUnfilt ? ax.map(a => res.noise.gyroHF[a] / (res.noise.unfiltHF[a] + 1e-9)) : null;
     // motors

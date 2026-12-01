@@ -23,7 +23,9 @@ const ADV = (() => {
     const fw = fwInfo(fl), cfg = fl.cfg;
     const findings = [];
     const add = (o) => findings.push(Object.assign({ severity: "info", area: "General", cli: [], actions: [] }, o));
-    const ffOn = cfg.pids.some(p => p.F > 0) || fl.pidF.some(x => x);
+    // feedforward is on if the config says so, or (no config F values) if the logged FF term ever moves
+    const ffLogged = fl.pidF.some(arr => { if (!arr) return false; for (let i = 0; i < arr.length; i += 50) if (Math.abs(arr[i]) > 0.5) return true; return false; });
+    const ffOn = cfg.pids.some(p => p.F > 0) || (!cfg.pids.some(p => p.F != null && p.F >= 0) && ffLogged);
 
     // ---------- Data quality ----------
     const dq = [];
@@ -40,9 +42,13 @@ const ADV = (() => {
     const noiseD = an.noise.dtermHF; // D-term HF RMS
     const gyroHFearly = Math.max(an.noise.gyroHF[0], an.noise.gyroHF[1]);
     const noiseKnown = fl.fs >= 900 && !!fl.gyroUnfilt; // low-rate logs hide motor noise, so never add D or remove filtering on them
-    const dNoisy = a => !noiseKnown || gyroHFearly > 2.2 || (noiseD[a] != null && noiseD[a] > 7);
+    // filtered gyro noise as PSD in dB over 100-500 Hz (roll/pitch worst). Clean tunes sit around -30 dB or below.
+    const gDbs = (an.noise.gyroDb || []).slice(0, 2).filter(Boolean);
+    const gDb = gDbs.length ? Math.max(...gDbs.map(d => d.mean)) : null, gPk = gDbs.length ? Math.max(...gDbs.map(d => d.max)) : null;
+    const gyroLoud = gDb != null ? (gDb > -27 || gPk > -12) : gyroHFearly > 2.2;
+    const dNoisy = a => !noiseKnown || gyroLoud || (noiseD[a] != null && noiseD[a] > 9);
     const dVeryNoisy = a => noiseD[a] != null && noiseD[a] > 11;
-    const noD = a => !noiseKnown ? ` This log can't show high-frequency noise (${Math.round(fl.fs)} Hz${fl.gyroUnfilt ? "" : ", no unfiltered gyro"}), so adding D isn't safe to suggest. Re-log at 2 kHz with unfiltered gyro to unlock it.` : (gyroHFearly > 2.2 ? ` The gyro is already noisy (${f1(gyroHFearly)}°/s after filtering), so adding D would heat the motors.` : ` D-term noise ${f1(noiseD[a])} is high, so adding D would heat the motors.`);
+    const noD = a => !noiseKnown ? ` This log can't show high-frequency noise (${Math.round(fl.fs)} Hz${fl.gyroUnfilt ? "" : ", no unfiltered gyro"}), so adding D isn't safe to suggest. Re-log at 2 kHz with unfiltered gyro to unlock it.` : (gyroLoud ? ` The gyro is already noisy (${gDb != null ? f0(gDb) + " dB above 100 Hz after filtering" : f1(gyroHFearly) + "°/s after filtering"}), so adding D would heat the motors.` : ` D-term noise ${f1(noiseD[a])} is high, so adding D would heat the motors.`);
     const stepScores = [];
 
     const conf = AX.map((_, a) => { const st = an.step[a]; if (!st) return "none"; const act = an.stickActivity[a]; return st.n >= 40 && act >= 150 ? "high" : st.n >= 20 && act >= 60 ? "medium" : "low"; });
@@ -160,9 +166,9 @@ const ADV = (() => {
       // fast-spinning small props put noise higher up, so they need less extra filtering than big slow props
       const k = fastProps ? 0.9 : 0.8;
       if (simpFilters) { filterCli.push(`set simplified_gyro_filter_multiplier = ${clamp(r5((sl.gyroMult || 100) * k), 10, 200)}`); if (sl.dtermMult != null) filterCli.push(`set simplified_dterm_filter_multiplier = ${clamp(r5((sl.dtermMult || 100) * k), 10, 200)}`); }
-    } else if (worstG > 2.2 || worstD > 7) {
+    } else if ((gDb != null ? gDb > -28 || gPk > -12 : worstG > 2.2) || worstD > 9) {
       const trim = slowProps && simpFilters && (sl.gyroMult || 100) > 100;
-      add({ severity: "medium", area: "Noise", title: "Noise is a bit elevated", detail: `Filtered gyro noise ${f1(worstG)}°/s RMS, D-term ${f1(worstD)}.` + (trim ? ` The props spin slowly (about ${f0(hoverHz)} Hz at hover), so their noise sits low in the spectrum where a filter slider above 100 lets it through.` : ""), actions: [trim ? "Bring the filter sliders back toward 100 (included below), and inspect props and motor bells." : "Inspect props and motor bells. A small filter increase (slider -10%) will cool things down if the hardware is fine."] });
+      add({ severity: "medium", area: "Noise", title: "Noise is a bit elevated", detail: `Filtered gyro noise ${gDb != null ? f0(gDb) + " dB above 100 Hz (clean is about -30 dB or lower), " : ""}${f1(worstG)}°/s RMS, D-term ${f1(worstD)}.` + (trim ? ` The props spin slowly (about ${f0(hoverHz)} Hz at hover), so their noise sits low in the spectrum where a filter slider above 100 lets it through.` : ""), actions: [trim ? "Bring the filter sliders back toward 100 (included below), and inspect props and motor bells." : "Inspect props and motor bells. A small filter increase (slider -10%) will cool things down if the hardware is fine."] });
       if (trim) { filterCli.push(`set simplified_gyro_filter_multiplier = ${Math.max(100, r5(sl.gyroMult * 0.9))}`); if (sl.dtermMult != null && sl.dtermMult > 100) filterCli.push(`set simplified_dterm_filter_multiplier = ${Math.max(100, r5(sl.dtermMult * 0.9))}`); }
     }
 
@@ -175,7 +181,7 @@ const ADV = (() => {
 
     // RPM filter harmonic weights (advice only: blade count can't be read reliably from a log)
     const wts = cfg.rpmWeights;
-    if (rpmOn && uBlades !== 4 && wts && wts.length === 3 && wts.every(w => w === 100) && noiseKnown && worstG <= 2 && (worstU == null || worstU < 15) && !(motorPeak && worstU != null && worstU > 10)) {
+    if (rpmOn && uBlades !== 4 && wts && wts.length === 3 && wts.every(w => w === 100) && noiseKnown && (gDb != null ? gDb < -30 && gPk < -15 : worstG <= 2) && (worstU == null || worstU < 15) && !(motorPeak && worstU != null && worstU > 10)) {
       const h = an.harmonics; const hint = uBlades ? "" : h && h.blades ? ` The log hints at ${h.blades}-blade props (strongest motor harmonic is the ${h.blades === 3 ? "3rd" : "2nd"}), but that guess is unreliable, so go by what's actually on the quad.` : "";
       add({ severity: "low", area: "Filters", title: "Free latency: weight the RPM filter harmonics", detail: `The RPM filter is running all three harmonics at full strength (rpm_filter_weights = 100,100,100). On a clean quad you can relax the harmonics your props don't excite and win back a little filter delay.` + hint, actions: uBlades === 3 ? ["Your tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Slightly bent bells or props: use 100,30,80 instead.", "Not in the patch: paste it yourself, then check motor temps after a hover."] : uBlades === 2 ? ["Your two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,80,0 instead.", "Not in the patch: paste it yourself, then check motor temps after a hover."] : ["Tri-blade props, clean motors: set rpm_filter_weights = 100,0,50", "Two-blade props, clean motors: set rpm_filter_weights = 100,60,0", "Slightly bent bells or props: use 100,30,80 (tri) or 100,80,0 (two-blade) instead.", "Not in the patch: pick the line that matches your props, paste it, then check motor temps after a hover."] });
     }
@@ -226,7 +232,7 @@ const ADV = (() => {
 
     // ---------- Safety rails ----------
     // 0) hardware first: when the gyro is very noisy or motor noise gets through the RPM filter, never raise gains or cut filtering
-    const hwProblem = worstG > 4 || (worstU != null && worstU > 40) || (motorPeak && rpmOn && worstU != null && worstU > 15 && worstG > 2.2);
+    const hwProblem = worstG > 4 || (worstU != null && worstU > 40) || (motorPeak && rpmOn && worstU != null && worstU > 15 && gyroLoud);
     if (hwProblem) {
       let held = false;
       for (const m of mult) for (const k of ["P", "I", "D", "F"]) if (m[k] > 1) { m[k] = 1; held = true; }
@@ -254,6 +260,7 @@ const ADV = (() => {
         mult[0].D = 1; mult[1].D = 1; if (!dmaxWant.length) dmaxWant.push(0);
         for (const f of findings) if (f.actions.some(x => /Raise .*\bD\b/.test(x))) f.actions.push("This quad responds slowly (lifter/cruiser class), so the patch raises D-max (dynamic damping) instead of base D: you get the damping on big moves without the extra motor heat in cruise.");
       }
+      if (dmaxWant.length && (mult[0].D > 1.04 || mult[1].D > 1.04)) dmaxWant.length = 0; // one damping increase per pack
       if (dmaxWant.length) {
         if (slidersOn && sl.dmax != null) extraCli.push(`set ${sl.dmaxKey} = ${clamp(r5(sl.dmax * 1.1), 0, 200)}`);
         else if (cfg.dmaxGain != null && cfg.simplified === 0) extraCli.push(`set d_max_gain = ${clamp(cfg.dmaxGain + 5, 0, 100)}`);
@@ -293,7 +300,7 @@ const ADV = (() => {
 
     // ---------- Scores ----------
     const trackScore = stepScores.length ? stepScores.reduce((x, y) => x + y, 0) / stepScores.length : null;
-    const noiseScore = (0.6 * sc(worstG, 1, 6) + 0.4 * sc(worstD, 3, 14));
+    const noiseScore = (0.6 * (gDb != null ? sc(gDb, -34, -20) : sc(worstG, 1, 6)) + 0.4 * sc(worstD, 4, 16));
     const propScore = pw.rmsDps != null && pw.events >= 3 ? sc(pw.rmsDps, 3, 14) : null;
     const motorScore = clamp(100 - Math.max(0, mo.satPct - 1) * 6 - Math.max(0, mo.imbalance - 5) * 3, 0, 100);
     const parts = [[trackScore, 0.4], [noiseScore, 0.3], [propScore, 0.15], [motorScore, 0.15]].filter(p => p[0] != null);
