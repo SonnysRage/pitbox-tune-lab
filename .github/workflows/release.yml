@@ -1,0 +1,24 @@
+name: Release notes
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the GitHub release from docs/releases/<tag>.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          F="docs/releases/$TAG.md"
+          if [ ! -f "$F" ]; then echo "::error::No release notes at $F"; exit 1; fi
+          TITLE=$(head -n 1 "$F")
+          tail -n +2 "$F" > notes.md
+          gh release create "$TAG" --title "$TITLE" --notes-file notes.md --latest
