@@ -4,7 +4,7 @@
 
 **A free Betaflight blackbox analyzer that tells you what to change.**
 
-Drop in a `.bbl` / `.bfl` log and get a tune score, the problems in plain English, a ready-to-paste CLI patch and a 3D hologram replay of your flight. It all runs in your browser — no install, no MATLAB Runtime, and your logs never leave your computer.
+Drop in a `.bbl` / `.bfl` log and get a tune score, the problems in plain English, a ready-to-paste CLI patch and a 3D hologram replay of your flight. Then fly again and **prove the change worked** with a before & after comparison. It all runs in your browser — no install, no MATLAB Runtime, and your logs never leave your computer.
 
 ### [▶ Open PitBox Tune Lab](https://sonnysrage.github.io/pitbox-tune-lab/)
 
@@ -24,8 +24,25 @@ Tools like PIDtoolbox and the Betaflight Blackbox Explorer show you the data. Th
 | Says what's wrong in plain English | – | ✅ |
 | Writes the Betaflight CLI changes for you | – | ✅ (sliders or raw PIDs, right names for your firmware) |
 | Flags low-confidence results instead of guessing | – | ✅ |
+| Safety limits on every change | – | ✅ (10% per pack, hardware check, slider check) |
+| Before & after comparison with a verdict | – | ✅ |
+| Shared community results | – | ✅ |
 | 3D replay of the flight | – | ✅ |
-| Install needed | Desktop app / MATLAB Runtime | None — open a web page |
+| Reads logs straight off the quad over USB | – | ✅ |
+| Install needed | Desktop app / MATLAB Runtime | None — open a web page, install it as an app, or get the Android APK |
+
+## What's new (December 2026)
+
+- **Before & after.** Compare two flights to see whether a change actually worked: what changed, whether the suggested patch was applied, the step response overlaid, scores side by side and a verdict. It also warns when two packs were flown too differently to compare. [More below](#before--after-did-the-change-work)
+- **Community results.** Share your before & after publicly and browse what worked for other pilots. [Shared results](https://github.com/SonnysRage/pitbox-tune-lab/issues?q=label%3Aresult)
+- **Slider safety check.** If your PID sliders were changed but never applied, `simplified_tuning apply` would push every PID to what the sliders say. Tune Lab now spots that and sets the PIDs directly instead, so only the suggested change happens.
+- **Noise judged in dB**, the way PIDtoolbox and Blackbox Explorer show it, so clean tunes are no longer flagged as noisy. *(Thanks to Volker for the feedback and test logs.)*
+- **Advice sized to your quad:** prop speed, power class, small moves vs snaps, master multiplier and RPM filter weights, plus boxes for your prop size, blades and weight.
+- **Propwash on the hologram**, with a button that jumps through the worst moments.
+- **Read logs over USB** on PC and Android, **install it as an app** that works offline, or grab the **Android APK**.
+- **Feedback button** that sends the stats of a flight where the advice looked wrong.
+
+Featured in [UAV Tech's FPV News](https://www.youtube.com/shorts/x4VrJerCxMw).
 
 ## What to change, not just graphs
 
@@ -74,7 +91,11 @@ Two packs on the same tune also show how much the numbers move by themselves, wh
 
 ### Community results
 
+<img src="docs/images/share.jpg" alt="Share to community results dialog" width="440" align="right">
+
 Press **Share to community results** to publish your before & after as a public entry (a GitHub issue you check before posting, no log file uploaded). **Community results** in the same tab lists what everyone has shared: the quad, what changed, the scores before and after, and the verdict. Browse them on GitHub too: [shared results](https://github.com/SonnysRage/pitbox-tune-lab/issues?q=label%3Aresult).
+
+<br clear="right">
 
 <img src="docs/images/before-after.jpg" alt="Before and after comparison of two flights" width="760">
 
@@ -146,7 +167,7 @@ Logs are decoded and analysed entirely inside your browser tab. Nothing is uploa
 
 ## ⚠️ Safety and disclaimer
 
-The tuning advice comes from established tuning practice and has been tested against 41 real flights from public logs (Betaflight 3.1 to 2025.12, plus EmuFlight). **It is a guide, not a guarantee.** Wrong PID or filter settings can overheat motors and ESCs, cause flyaways or crashes, and damage property or hurt people.
+The tuning advice comes from established tuning practice and has been tested against 41 real flights from public logs, plus test logs from pilots on quads from 2.5" to 18", (Betaflight 3.1 to 2025.12, plus EmuFlight). **It is a guide, not a guarantee.** Wrong PID or filter settings can overheat motors and ESCs, cause flyaways or crashes, and damage property or hurt people.
 
 - Back up your settings first (`diff all` in the CLI) so you can always go back.
 - **Change one thing per pack** and feel your motors after every flight.
@@ -159,6 +180,8 @@ The tuning advice comes from established tuning practice and has been tested aga
 - Increases stop at **30% above the first tune Tune Lab saw** for that quad. Going past that usually means a hardware problem, not a tuning one.
 - Logs below 1 kHz, or without unfiltered gyro, can't show motor noise. From those logs Tune Lab **never suggests more D or less filtering**, only reductions.
 - Changes that could stop the quad arming (like bidirectional DShot) carry a warning and the undo command.
+- If your PID sliders don't match your PIDs (changed but never applied), Tune Lab **never runs `simplified_tuning apply`**, which would jump every PID at once. It sets the changed PIDs directly and warns you.
+- Noise is judged in dB over 100–500 Hz. A quad that's genuinely noisy never gets more D or less filtering.
 
 PitBox Tune Lab is provided **"as is", without warranty of any kind** (see the licence). You are responsible for the changes you make to your aircraft. The 3D attitude is rebuilt from the gyro with gentle self-levelling, so flips and rolls replay faithfully but slow drift is approximate.
 
