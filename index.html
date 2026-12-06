@@ -1484,7 +1484,10 @@ const ADV = (() => {
     const worstD = Math.max(noiseD[0] || 0, noiseD[1] || 0);
     const filterCli = [];
     const sl = cfg.sliders;
-    const simpFilters = sl.gyroFilter === 1 && sl.gyroMult != null;
+    // Are the PID sliders actually applied? (P = 45/47 x master x PI [x pitch PI] in Betaflight 4.3+.)
+    // If not, "simplified_tuning apply" would also push every PID to what the sliders say, far beyond our change.
+    const slidersSync = (() => { if (!(cfg.simplified > 0 && sl.master != null && sl.pi != null)) return true; const m = sl.master / 100, pi = sl.pi / 100, pp = (sl.pitchPI ?? 100) / 100; const near = (x, e) => x != null && Math.abs(x - e) <= Math.max(1.5, e * 0.05); return near(cfg.pids[0].P, 45 * m * pi) && near(cfg.pids[1].P, 47 * m * pi * pp); })();
+    const simpFilters = sl.gyroFilter === 1 && sl.gyroMult != null && slidersSync;
     const pk = an.peaks;
     const motorPeak = pk.slice(0, 2).some(p => p.type === "motor" && p.strongFrac > 0.4);
     const fixedPk = pk.slice(0, 2).find(p => p.type === "fixed" && p.strongFrac > 0.5 && p.meanF > 70);
@@ -1582,7 +1585,7 @@ const ADV = (() => {
     // ---------- Build-class rules (approximate) ----------
     const extraCli = [];
     const pidOnly = mult.every(m => ["P", "I", "D", "F"].every(k => Math.abs(m[k] - 1) < 0.04));
-    const slidersOn = cfg.simplified > 0 && sl.master != null;
+    const slidersOn = cfg.simplified > 0 && sl.master != null && slidersSync;
     // lifters / cruisers: D-max is the friend; fold a roll/pitch D raise into D-max where the slider exists
     if (!hwProblem && noiseKnown) {
       if (power === "lifter" && slidersOn && sl.dmax != null && (mult[0].D > 1.04 || mult[1].D > 1.04) && !(mult[0].D < 0.96 || mult[1].D < 0.96)) {
@@ -1620,12 +1623,18 @@ const ADV = (() => {
     if (!noiseKnown) dq.push({ level: "warn", text: "Safety: this log can't show high-frequency noise, so Tune Lab won't suggest adding D or reducing filtering from it. Log at 2 kHz with unfiltered gyro to unlock those suggestions." });
 
     // ---------- Build CLI ----------
-    const pidCli = buildPidCli(fl, mult, fw, conf);
+    const pidCli = buildPidCli(fl, mult, fw, conf, slidersSync);
     if (mm != null && slidersOn) {
       const nv = clamp(r5(sl.master * mm), 10, 200);
       if (nv !== sl.master) { pidCli.lines.push(`set simplified_master_multiplier = ${nv}`); pidCli.needsApply = true; const r = nv / sl.master; for (const row of pidCli.table) for (const k of ["P", "I", "D", "F", "Dmin", "Dmax"]) if (row.next[k] != null) row.next[k] = Math.round(row.next[k] * r); }
     }
     if (extraCli.some(l => l.includes("simplified_"))) pidCli.needsApply = true;
+
+    if (!slidersSync) {
+      const m = sl.master / 100, pi = sl.pi / 100, pp = (sl.pitchPI ?? 100) / 100, eP = [45 * m * pi, 47 * m * pi * pp];
+      const jump = Math.round((Math.max(eP[0] / cfg.pids[0].P, eP[1] / cfg.pids[1].P) - 1) * 100);
+      add({ severity: "high", area: "Safety", title: "Your PID sliders don't match your PIDs", detail: `The sliders say master ${sl.master}, PI ${sl.pi}${sl.pitchPI != null ? `, pitch PI ${sl.pitchPI}` : ""}, which would mean P about ${Math.round(eP[0])}/${Math.round(eP[1])} on roll/pitch, but the quad is flying P ${cfg.pids[0].P}/${cfg.pids[1].P}. The sliders were changed but never applied. Running "simplified_tuning apply" (or touching a slider in Configurator) would push every PID to what the sliders say, ${jump > 0 ? "about " + jump + "% higher on P and I, and more on D" : "a big change"}, not just the small step suggested here.`, actions: ["The patch sets the PIDs directly instead, so only the suggested change happens.", "Don't move the PID sliders in Configurator afterwards. Either set the sliders back to match what you fly, or turn them off (set simplified_pids_mode = OFF) if you tune by hand."] });
+    }
 
     // ---------- Scores ----------
     const trackScore = stepScores.length ? stepScores.reduce((x, y) => x + y, 0) / stepScores.length : null;
@@ -1643,8 +1652,10 @@ const ADV = (() => {
     const allCli = [];
     const dqCli = dq.flatMap(d => d.cli || []);
     const findingCli = findings.flatMap(f => f.cli || []);
-    const merged = [...new Set([...pidCli.lines, ...extraCli, ...filterCli, ...findingCli])];
-    if (merged.length) { allCli.push(...merged); if (pidCli.needsApply) allCli.push("simplified_tuning apply"); }
+    let merged = [...new Set([...pidCli.lines, ...extraCli, ...filterCli, ...findingCli])];
+    if (!slidersSync) merged = merged.filter(l => !/^set simplified_/.test(l)); // never apply out-of-sync sliders
+    // any slider line only takes effect after "simplified_tuning apply" (PID and filter sliders alike)
+    if (merged.length) { allCli.push(...merged); if (slidersSync && merged.some(l => /^set simplified_/.test(l))) allCli.push("simplified_tuning apply"); }
     const logCli = [...new Set(dqCli)];
 
     return {
@@ -1656,7 +1667,7 @@ const ADV = (() => {
 
   function cap(s) { return s[0].toUpperCase() + s.slice(1); }
 
-  function buildPidCli(fl, mult, fw, conf) {
+  function buildPidCli(fl, mult, fw, conf, slidersSync = true) {
     const cfg = fl.cfg; const lines = []; const table = [];
     const sl = cfg.sliders;
     const changed = (m) => Math.abs(m - 1) >= 0.04;
@@ -1669,7 +1680,7 @@ const ADV = (() => {
       row.next.Dmin = p.Dmin != null ? Math.round(p.Dmin * m.D) : null; row.next.Dmax = p.Dmax != null ? Math.round(p.Dmax * m.D) : null;
       row.mult = m; table.push(row);
     }
-    if (cfg.simplified > 0 && sl.master != null) {
+    if (cfg.simplified > 0 && sl.master != null && slidersSync) {
       // Express as slider changes
       const rp = [0, 1];
       const okAx = [0, 1].filter(a => conf[a] !== "low" && conf[a] !== "none");
@@ -2705,7 +2716,8 @@ function cmpConfigDiff(B, A) {
 }
 function cmpPatchCheck(B, A) {
   const ra = A.fl.header.raw, out = [];
-  for (const l of B.adv.cli) { const m = /^set (\w+) = (.+)$/.exec(l.trim()); if (!m) continue; const want = m[2].trim(), got = ra[m[1]]; out.push({ key: m[1], want, got: got ?? "not in log", ok: got != null && String(got).replace(/\s/g, "") === want.replace(/\s/g, "") }); }
+  const pidKey = k => { const m = /^(p|i|d|f|d_max|d_min)_(roll|pitch|yaw)$/.exec(k); if (!m) return undefined; const p = A.fl.cfg.pids[["roll", "pitch", "yaw"].indexOf(m[2])]; return p ? { p: p.P, i: p.I, d: p.D, f: p.F, d_max: p.Dmax, d_min: p.Dmin }[m[1]] : undefined; };
+  for (const l of B.adv.cli) { const m = /^set (\w+) = (.+)$/.exec(l.trim()); if (!m) continue; const want = m[2].trim(), got = ra[m[1]] ?? pidKey(m[1]); out.push({ key: m[1], want, got: got ?? "not in log", ok: got != null && String(got).replace(/\s/g, "") === want.replace(/\s/g, "") }); }
   return out;
 }
 function cmpRows(B, A) {

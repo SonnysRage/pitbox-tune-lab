@@ -1001,7 +1001,8 @@ function cmpConfigDiff(B, A) {
 }
 function cmpPatchCheck(B, A) {
   const ra = A.fl.header.raw, out = [];
-  for (const l of B.adv.cli) { const m = /^set (\w+) = (.+)$/.exec(l.trim()); if (!m) continue; const want = m[2].trim(), got = ra[m[1]]; out.push({ key: m[1], want, got: got ?? "not in log", ok: got != null && String(got).replace(/\s/g, "") === want.replace(/\s/g, "") }); }
+  const pidKey = k => { const m = /^(p|i|d|f|d_max|d_min)_(roll|pitch|yaw)$/.exec(k); if (!m) return undefined; const p = A.fl.cfg.pids[["roll", "pitch", "yaw"].indexOf(m[2])]; return p ? { p: p.P, i: p.I, d: p.D, f: p.F, d_max: p.Dmax, d_min: p.Dmin }[m[1]] : undefined; };
+  for (const l of B.adv.cli) { const m = /^set (\w+) = (.+)$/.exec(l.trim()); if (!m) continue; const want = m[2].trim(), got = ra[m[1]] ?? pidKey(m[1]); out.push({ key: m[1], want, got: got ?? "not in log", ok: got != null && String(got).replace(/\s/g, "") === want.replace(/\s/g, "") }); }
   return out;
 }
 function cmpRows(B, A) {
