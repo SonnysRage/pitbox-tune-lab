@@ -21,4 +21,5 @@ jobs:
           if [ ! -f "$F" ]; then echo "::error::No release notes at $F"; exit 1; fi
           TITLE=$(head -n 1 "$F")
           tail -n +2 "$F" > notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists, nothing to do."; exit 0; fi
           gh release create "$TAG" --title "$TITLE" --notes-file notes.md --latest
