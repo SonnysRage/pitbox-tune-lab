@@ -132,7 +132,7 @@ No need for Betaflight Configurator to get your logs off. Tap **Read quad**, plu
 
 <img src="docs/images/usb.jpg" alt="Downloading logs from a flight controller over USB" width="480">
 
-**Send to quad** works the other way. Press it next to the CLI patch and Tune Lab saves a `diff all` backup, shows each setting as it is now and what it will become, and skips anything already set. When you press **Write & save** it sends each line, reads the values back to check them, and only then saves. If anything fails, or you cancel, the quad restarts without saving so nothing changes. It also warns you if the quad's name or firmware doesn't match the log.
+**Send to quad** works the other way. Press it next to the CLI patch and Tune Lab saves a `diff all` backup, shows each setting as it is now and what it will become, and skips anything already set. When you press **Write & save** it sends each line, reads the values back to check them, and only then saves. If anything fails, or you cancel, the quad restarts without saving so nothing changes. It also warns you if the quad's name or firmware doesn't match the log, or if its PIDs have changed since the log was flown (so you don't apply a patch made for an older tune).
 
 - **Android:** Chrome or the installed web app, with a USB OTG adapter. The Android APK works too (it asks for USB permission the first time).
 - **Windows / Mac / Linux:** Chrome or Edge. Windows needs the flight controller's VCP driver, the same one Betaflight Configurator uses.

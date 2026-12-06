@@ -762,7 +762,7 @@ function wrState(st) { // idle | ready | busy | done
   $("#wrBackup").textContent = window.Capacitor ? "Copy backup" : "Save backup again";
   $("#wrClose").textContent = st === "done" ? "Close" : "Cancel"; $("#wrClose").disabled = st === "busy";
 }
-function wrReset() { Object.assign(W, { conn: null, cli: null, info: null, backup: "", plan: null, ending: false, done: false, nameWarn: false }); $("#wrInfo").hidden = true; $("#wrWarn").innerHTML = ""; $("#wrTab").hidden = true; $("#wrStatus").textContent = ""; $("#wrIntro").hidden = false; wrState("idle"); }
+function wrReset() { Object.assign(W, { conn: null, cli: null, info: null, backup: "", plan: null, ending: false, done: false, nameWarn: false, stale: false }); $("#wrInfo").hidden = true; $("#wrWarn").innerHTML = ""; $("#wrTab").hidden = true; $("#wrStatus").textContent = ""; $("#wrIntro").hidden = false; wrState("idle"); }
 async function wrEnd(how) { // leave the CLI: "exit" restarts without saving, "save" writes and restarts
   W.ending = true;
   if (W.cli) { try { await (how === "save" ? W.cli.save() : W.cli.exit()); } catch (e) {} }
@@ -818,6 +818,16 @@ async function wrConnect(mode) {
       rows.push({ l, key: st.key, val: st.val, now, bad: now == null, same: now != null && normV(now) === normV(st.val) });
     }
     W.plan = rows;
+    // was this patch made for the tune that's on the quad now?
+    $("#wrStatus").textContent = "Checking the quad still has the tune from this log…";
+    const drift = [];
+    for (const [ai, ax] of ["roll", "pitch", "yaw"].entries()) for (const k of ["P", "I", "D"]) {
+      const want = S.wr.pids[ai] && S.wr.pids[ai][k]; if (want == null) continue;
+      const now = await W.cli.get(`${k.toLowerCase()}_${ax}`);
+      if (now != null && Math.abs(+now - want) > 0.5) drift.push(`${ax} ${k} ${want} → ${now}`);
+    }
+    W.stale = drift.length > 0;
+    if (W.stale) warns.unshift(`<b>The tune on the quad has changed since this log was flown</b> (${esc(drift.slice(0, 6).join(", "))}${drift.length > 6 ? "…" : ""}). This patch was worked out for the old tune, so it could undo or clash with your newer changes. Fly a pack on the current tune and analyse that log instead.`);
     const sets = rows.filter(r => !r.cmd), todo = sets.filter(r => !r.bad && !r.same);
     if (rows.some(r => r.bad)) warns.push("This firmware doesn't have the settings marked ✗, so they'll be skipped.");
     $("#wrTab").innerHTML = `<thead><tr><th>Setting</th><th class=n>On the quad now</th><th class=n>New value</th></tr></thead><tbody>${rows.map(r => r.cmd ? `<tr><td><code>${esc(r.l)}</code></td><td class=n>–</td><td class=n>${/simplified_tuning\s+apply/i.test(r.l) ? "work out PIDs from the sliders" : "run"}</td></tr>` : `<tr><td><code>${esc(r.key)}</code></td><td class="n ${r.same ? "same" : ""}">${r.bad ? '<span class="bad">✗ not found</span>' : esc(r.now)}</td><td class="n ${r.same ? "same" : "ok"}">${esc(r.val)}${r.same ? " (already set)" : ""}</td></tr>`).join("")}</tbody>`;
@@ -837,6 +847,7 @@ async function wrConnect(mode) {
 }
 $("#wrGo").onclick = async () => {
   if (!W.cli || !W.plan) return;
+  if (W.stale && !confirm("The quad's tune has changed since this log was flown, so this patch was made for the old tune. Write it anyway?")) return;
   if (W.nameWarn && !confirm(`The quad's name doesn't match the log (${S.wr.craft} vs ${W.info.name}). Write this patch to it anyway?`)) return;
   wrState("busy"); const errs = [];
   try {
@@ -1065,7 +1076,7 @@ function renderAll() {
   if (!adv.cli.length && !adv.logCli.length) lines.push(`<span class="c"># Nothing to change from this flight</span>`);
   else lines.push("save");
   typeCli(lines.join("\n"));
-  S.wr = { lines: [...adv.cli, ...adv.logCli].map(l => l.trim()).filter(l => l && !l.startsWith("#")), craft: fl.craft || "", fw: fl.fw.str || "" };
+  S.wr = { lines: [...adv.cli, ...adv.logCli].map(l => l.trim()).filter(l => l && !l.startsWith("#")), craft: fl.craft || "", fw: fl.fw.str || "", pids: (fl.cfg && fl.cfg.pids) || [] };
   $("#sendCli").hidden = !(S.wr.lines.length && (FCUSB.supported() || window.Capacitor));
   $("#cliNote").textContent = adv.cli.length ? (adv.pidMode === "sliders" ? "Simplified tuning is on, so changes go through the sliders. Paste into the CLI tab, then fly one pack before changing anything else." : "Paste into the CLI tab of Betaflight Configurator, then fly one pack before changing anything else.") : "Your tune doesn't need changes from this flight.";
   // pid table
