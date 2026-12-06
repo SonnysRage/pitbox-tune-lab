@@ -29,6 +29,7 @@ Tools like PIDtoolbox and the Betaflight Blackbox Explorer show you the data. Th
 | Shared community results | – | ✅ |
 | 3D replay of the flight | – | ✅ |
 | Reads logs straight off the quad over USB | – | ✅ |
+| Writes the patch to the quad over USB, with an automatic backup | – | ✅ |
 | Install needed | Desktop app / MATLAB Runtime | None — open a web page, install it as an app, or get the Android APK |
 
 ## What's new (December 2026)
@@ -39,6 +40,7 @@ Tools like PIDtoolbox and the Betaflight Blackbox Explorer show you the data. Th
 - **Noise judged in dB**, the way PIDtoolbox and Blackbox Explorer show it, so clean tunes are no longer flagged as noisy. *(Thanks to Volker for the feedback and test logs.)*
 - **Advice sized to your quad:** prop speed, power class, small moves vs snaps, master multiplier and RPM filter weights, plus boxes for your prop size, blades and weight.
 - **Propwash on the hologram**, with a button that jumps through the worst moments.
+- **Send to quad**: writes the CLI patch over USB. It backs up your settings first, shows every change, checks each one, and only saves when you say so.
 - **Read logs over USB** on PC and Android, **install it as an app** that works offline, or grab the **Android APK**.
 - **Feedback button** that sends the stats of a flight where the advice looked wrong.
 
@@ -129,6 +131,8 @@ A holographic model of your quad replays the flight. Its attitude is rebuilt fro
 No need for Betaflight Configurator to get your logs off. Tap **Read quad**, plug the quad in by USB (props off, no battery needed) and pick it from the list. Tune Lab downloads the logs from the onboard flash over MSP, saves a copy of the `.BBL` file and analyses it straight away. It can also erase the flash afterwards, or restart an SD-card board as a USB drive.
 
 <img src="docs/images/usb.jpg" alt="Downloading logs from a flight controller over USB" width="480">
+
+**Send to quad** works the other way. Press it next to the CLI patch and Tune Lab saves a `diff all` backup, shows each setting as it is now and what it will become, and skips anything already set. When you press **Write & save** it sends each line, reads the values back to check them, and only then saves. If anything fails, or you cancel, the quad restarts without saving so nothing changes. It also warns you if the quad's name or firmware doesn't match the log.
 
 - **Android:** Chrome or the installed web app, with a USB OTG adapter. The Android APK works too (it asks for USB permission the first time).
 - **Windows / Mac / Linux:** Chrome or Edge. Windows needs the flight controller's VCP driver, the same one Betaflight Configurator uses.

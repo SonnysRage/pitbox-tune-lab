@@ -1,5 +1,6 @@
 /* PitBox Tune Lab — read blackbox logs straight off a Betaflight flight controller over USB.
  * Talks MSP v2 (the protocol Betaflight Configurator uses) over WebUSB (Android Chrome) or Web Serial (desktop Chrome/Edge).
+ * Also writes CLI patches through the Betaflight CLI (backs up with 'diff all', checks every line, then 'save').
  * Commands used: API_VERSION, FC_VARIANT, FC_VERSION, BOARD_INFO, NAME, DATAFLASH_SUMMARY, DATAFLASH_READ, DATAFLASH_ERASE, REBOOT (MSC).
  * GPL-3.0, part of PitBox Tune Lab. */
 const FCUSB = (() => {
@@ -228,7 +229,47 @@ const FCUSB = (() => {
     return { request, info, summary, download, erase, rebootMSC, close: () => transport.close() };
   }
 
+
+  // ---------- Betaflight CLI (text mode) ----------
+  // After '#' the flight controller drops MSP and talks plain text until 'exit' (reboot, nothing saved) or 'save' (write to flash, reboot).
+  function Cli(transport) {
+    let buf = "", last = 0, waiter = null; const dec = new TextDecoder();
+    transport.onData = d => { buf += dec.decode(d, { stream: true }); last = performance.now(); if (waiter) waiter(); };
+    const atPrompt = () => /\n# $/.test(buf) || buf === "# ";
+    function waitPrompt(timeout) {
+      return new Promise((resolve, reject) => {
+        const t0 = performance.now(); let tm = null;
+        const check = () => {
+          if (atPrompt() && performance.now() - last >= 120) { clearInterval(tm); waiter = null; resolve(); return; }
+          if (performance.now() - t0 > timeout) { clearInterval(tm); waiter = null; reject(new Error("timeout")); }
+        };
+        waiter = () => {}; tm = setInterval(check, 40);
+      });
+    }
+    const enc = new TextEncoder();
+    async function enter() {
+      buf = ""; await transport.write(enc.encode("#"));
+      try { await waitPrompt(3000); } catch (e) { buf = ""; await transport.write(enc.encode("\r\n")); await waitPrompt(3000); }
+      if (!/CLI|# $/.test(buf)) throw new Error("The flight controller didn't open its CLI.");
+    }
+    // run one command and return what it printed (without the echo and the prompt)
+    async function run(line, timeout = 4000) {
+      buf = ""; await transport.write(enc.encode(line + "\n")); await waitPrompt(timeout);
+      let out = buf.replace(/\r/g, "").replace(/\n?# $/, "");
+      const nl = out.indexOf("\n"); if (nl >= 0 && out.slice(0, nl).trim() === line.trim()) out = out.slice(nl + 1); else if (out.trim() === line.trim()) out = "";
+      return out;
+    }
+    const isError = out => /###\s*ERROR|^\s*(ERROR|Invalid|Parse error|Unknown command)/im.test(out);
+    async function get(name) {
+      const out = await run("get " + name);
+      const m = out.match(new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*=\\s*(.*)$", "m"));
+      return m ? m[1].trim() : null;
+    }
+    async function finish(cmd) { try { await transport.write(enc.encode(cmd + "\n")); } catch (e) {} await new Promise(r => setTimeout(r, 1500)); try { await transport.close(); } catch (e) {} }
+    return { enter, run, get, isError, save: () => finish("save"), exit: () => finish("exit"), close: () => transport.close() };
+  }
+
   async function connect(mode) { const t = await openTransport(mode); try { return { client: Client(t), transport: t }; } catch (e) { await t.close(); throw e; } }
-  return { supported, isAndroid, hasUSB, hasSerial, connect, Client, encodeV2, Parser, MSP };
+  return { supported, isAndroid, hasUSB, hasSerial, connect, Client, Cli, encodeV2, Parser, MSP };
 })();
 if (typeof module !== "undefined") module.exports = FCUSB;

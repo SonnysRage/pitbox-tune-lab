@@ -182,6 +182,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .note{font-size:13px;color:var(--mute)}
 [hidden]{display:none!important}
 #usbBtn{background:none;color:var(--yaw);box-shadow:none;outline:1px solid var(--yaw);outline-offset:-1px}
+.wrtab{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}.wrtab th,.wrtab td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}.wrtab td.n,.wrtab th.n{text-align:right;font-variant-numeric:tabular-nums}.wrtab code{font-size:12px}.wrtab .same{color:var(--mute)}.wrtab .ok{color:var(--roll)}.wrtab .bad{color:var(--bad)}
+.wrwarn{border:1px solid var(--warn);border-radius:4px;padding:8px 12px;margin-top:12px;font-size:14px;color:#ffe2b0}
+.patch header .hbtns{display:flex;gap:8px}
 .usbinfo{background:var(--code);border:1px solid var(--line);border-radius:4px;padding:10px 12px;font-size:14px;margin-top:12px}
 .usbinfo b{color:#fff}
 .uprog{height:8px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-top:12px}
@@ -390,12 +393,12 @@ details summary{cursor:pointer;color:var(--roll)}
         </div>
         <div>
           <div class="warnbox" role="note"><b>⚠ Before you paste this</b>
-            <ul><li>Back up first: type <code>diff all</code> in the CLI and save the output, so you can always go back.</li>
+            <ul><li>Back up first: type <code>diff all</code> in the CLI and save the output, so you can always go back. <b>Send to quad</b> does this for you.</li>
             <li><b>Props off</b> for any bench testing with a battery plugged in.</li>
             <li>Fly one gentle pack, then <b>land and feel the motors</b>. If they're too hot to hold, undo the change.</li>
             <li>One patch per pack. Don't stack several patches without flying in between.</li></ul></div>
           <div class="patch">
-            <header><b>CLI patch</b><button class="copy" id="copyCli">Copy</button></header>
+            <header><b>CLI patch</b><span class="hbtns"><button class="copy" id="sendCli" hidden title="Write this patch to the quad over USB">Send to quad</button><button class="copy" id="copyCli">Copy</button></span></header>
             <pre id="cli"></pre>
           </div>
           <p class="note" id="cliNote" style="margin:8px 2px 6px"></p>
@@ -538,6 +541,21 @@ details summary{cursor:pointer;color:var(--roll)}
     <button class="btn" id="usbMsc" hidden>Open as USB drive</button>
     <button class="btn danger" id="usbErase" hidden>Erase logs</button>
     <button class="btn" id="usbClose">Close</button>
+  </div>
+</dialog>
+<dialog class="fb" id="wrDlg" aria-labelledby="wrTitle">
+  <h2 id="wrTitle">Send the patch to your quad</h2>
+  <div id="wrIntro"><p class="note" style="margin:0"><b>Props off.</b> Plug the quad in with its USB lead (on a phone, through an OTG adapter). No battery needed. Close Betaflight Configurator first. Tune Lab backs up your settings, shows you every change, and only saves when you press <b>Write &amp; save</b>. Cancel at any point before that and nothing on the quad changes.</p></div>
+  <div class="usbinfo" id="wrInfo" hidden></div>
+  <div id="wrWarn"></div>
+  <div class="scroll"><table class="wrtab" id="wrTab" hidden></table></div>
+  <p class="note" id="wrStatus" aria-live="polite"></p>
+  <div class="row">
+    <button class="btn pri" id="wrConnect">Connect</button>
+    <button class="btn" id="wrAlt" hidden>Not in the list? Try USB mode</button>
+    <button class="btn pri" id="wrGo" hidden>Write &amp; save</button>
+    <button class="btn" id="wrBackup" hidden>Save backup again</button>
+    <button class="btn" id="wrClose">Cancel</button>
   </div>
 </dialog>
 <div class="busy" id="busy"><div><svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="r1" cx="42" cy="42" r="38" fill="none" stroke="#39ff88" stroke-width="3" stroke-dasharray="60 180" stroke-linecap="round"/><circle class="r2" cx="42" cy="42" r="28" fill="none" stroke="#ff2e97" stroke-width="3" stroke-dasharray="40 136" stroke-linecap="round"/><circle cx="42" cy="42" r="4" fill="#38e1ff"/></svg><b id="busyT">Decoding log…</b><div class="prog"><i id="busyP"></i></div></div></div>
@@ -2006,6 +2024,7 @@ const HOLO = (() => {
 
 /* PitBox Tune Lab — read blackbox logs straight off a Betaflight flight controller over USB.
  * Talks MSP v2 (the protocol Betaflight Configurator uses) over WebUSB (Android Chrome) or Web Serial (desktop Chrome/Edge).
+ * Also writes CLI patches through the Betaflight CLI (backs up with 'diff all', checks every line, then 'save').
  * Commands used: API_VERSION, FC_VARIANT, FC_VERSION, BOARD_INFO, NAME, DATAFLASH_SUMMARY, DATAFLASH_READ, DATAFLASH_ERASE, REBOOT (MSC).
  * GPL-3.0, part of PitBox Tune Lab. */
 const FCUSB = (() => {
@@ -2234,8 +2253,48 @@ const FCUSB = (() => {
     return { request, info, summary, download, erase, rebootMSC, close: () => transport.close() };
   }
 
+
+  // ---------- Betaflight CLI (text mode) ----------
+  // After '#' the flight controller drops MSP and talks plain text until 'exit' (reboot, nothing saved) or 'save' (write to flash, reboot).
+  function Cli(transport) {
+    let buf = "", last = 0, waiter = null; const dec = new TextDecoder();
+    transport.onData = d => { buf += dec.decode(d, { stream: true }); last = performance.now(); if (waiter) waiter(); };
+    const atPrompt = () => /\n# $/.test(buf) || buf === "# ";
+    function waitPrompt(timeout) {
+      return new Promise((resolve, reject) => {
+        const t0 = performance.now(); let tm = null;
+        const check = () => {
+          if (atPrompt() && performance.now() - last >= 120) { clearInterval(tm); waiter = null; resolve(); return; }
+          if (performance.now() - t0 > timeout) { clearInterval(tm); waiter = null; reject(new Error("timeout")); }
+        };
+        waiter = () => {}; tm = setInterval(check, 40);
+      });
+    }
+    const enc = new TextEncoder();
+    async function enter() {
+      buf = ""; await transport.write(enc.encode("#"));
+      try { await waitPrompt(3000); } catch (e) { buf = ""; await transport.write(enc.encode("\r\n")); await waitPrompt(3000); }
+      if (!/CLI|# $/.test(buf)) throw new Error("The flight controller didn't open its CLI.");
+    }
+    // run one command and return what it printed (without the echo and the prompt)
+    async function run(line, timeout = 4000) {
+      buf = ""; await transport.write(enc.encode(line + "\n")); await waitPrompt(timeout);
+      let out = buf.replace(/\r/g, "").replace(/\n?# $/, "");
+      const nl = out.indexOf("\n"); if (nl >= 0 && out.slice(0, nl).trim() === line.trim()) out = out.slice(nl + 1); else if (out.trim() === line.trim()) out = "";
+      return out;
+    }
+    const isError = out => /###\s*ERROR|^\s*(ERROR|Invalid|Parse error|Unknown command)/im.test(out);
+    async function get(name) {
+      const out = await run("get " + name);
+      const m = out.match(new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*=\\s*(.*)$", "m"));
+      return m ? m[1].trim() : null;
+    }
+    async function finish(cmd) { try { await transport.write(enc.encode(cmd + "\n")); } catch (e) {} await new Promise(r => setTimeout(r, 1500)); try { await transport.close(); } catch (e) {} }
+    return { enter, run, get, isError, save: () => finish("save"), exit: () => finish("exit"), close: () => transport.close() };
+  }
+
   async function connect(mode) { const t = await openTransport(mode); try { return { client: Client(t), transport: t }; } catch (e) { await t.close(); throw e; } }
-  return { supported, isAndroid, hasUSB, hasSerial, connect, Client, encodeV2, Parser, MSP };
+  return { supported, isAndroid, hasUSB, hasSerial, connect, Client, Cli, encodeV2, Parser, MSP };
 })();
 if (typeof module !== "undefined") module.exports = FCUSB;
 </script>
@@ -2448,6 +2507,118 @@ $("#usbMsc").onclick = async () => {
   $("#usbStatus").textContent = FCUSB.isAndroid ? "Restarting as a USB drive. Your phone should offer to open it in Files; then use Open log here and pick the BTFL file from the drive." : "Restarting as a USB drive. Open the new drive and pick the BTFL log with Open log.";
 };
 
+// ---------- Send the CLI patch to the quad (Betaflight CLI over USB) ----------
+const W = { conn: null, cli: null, info: null, backup: "", plan: null, busy: false, ending: false, done: false, nameWarn: false };
+const wrSet = l => { const m = l.match(/^set\s+(\S+)\s*=\s*(.*)$/i); return m ? { key: m[1], val: m[2].trim() } : null; };
+const normV = v => String(v ?? "").trim().toUpperCase();
+function wrState(st) { // idle | ready | busy | done
+  W.busy = st === "busy";
+  $("#wrConnect").hidden = st !== "idle"; $("#wrAlt").hidden = st !== "idle" || FCUSB.isAndroid || !FCUSB.hasUSB || !FCUSB.hasSerial;
+  $("#wrGo").hidden = st !== "ready"; $("#wrBackup").hidden = !W.backup || st === "busy";
+  $("#wrBackup").textContent = window.Capacitor ? "Copy backup" : "Save backup again";
+  $("#wrClose").textContent = st === "done" ? "Close" : "Cancel"; $("#wrClose").disabled = st === "busy";
+}
+function wrReset() { Object.assign(W, { conn: null, cli: null, info: null, backup: "", plan: null, ending: false, done: false, nameWarn: false }); $("#wrInfo").hidden = true; $("#wrWarn").innerHTML = ""; $("#wrTab").hidden = true; $("#wrStatus").textContent = ""; $("#wrIntro").hidden = false; wrState("idle"); }
+async function wrEnd(how) { // leave the CLI: "exit" restarts without saving, "save" writes and restarts
+  W.ending = true;
+  if (W.cli) { try { await (how === "save" ? W.cli.save() : W.cli.exit()); } catch (e) {} }
+  else if (W.conn) { try { await W.conn.client.close(); } catch (e) {} }
+  W.cli = null; W.conn = null;
+}
+function wrBackupName() { const d = new Date(), z = n => String(n).padStart(2, "0"); return `BTFL_${((W.info && W.info.name) || S.wr.craft || "quad").replace(/[^\w-]+/g, "_")}_backup_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.txt`; }
+function wrSaveBackup() {
+  try { localStorage.setItem("tunelab.backup." + ((W.info && W.info.name) || S.wr.craft || "quad"), W.backup); } catch (e) {}
+  if (window.Capacitor) { if (navigator.clipboard) navigator.clipboard.writeText(W.backup).then(() => { $("#wrStatus").textContent = "Backup copied. Paste it somewhere safe, like a note or an email to yourself."; }).catch(() => {}); return "kept in the app (press Copy backup to copy it out)"; }
+  const name = wrBackupName(), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([W.backup], { type: "text/plain" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  return `saved to your downloads as ${name}`;
+}
+$("#sendCli").onclick = async () => {
+  if (!S.wr || !S.wr.lines.length) return;
+  if (U.conn) await usbDisconnect();
+  wrReset();
+  if (!FCUSB.supported()) { $("#wrStatus").textContent = "Sending to the quad needs Chrome or Edge (or the Android app). Copy the patch and paste it into Betaflight's CLI tab instead."; $("#wrConnect").hidden = true; }
+  $("#wrDlg").showModal();
+};
+$("#wrConnect").onclick = () => wrConnect();
+$("#wrAlt").onclick = () => wrConnect("usb");
+$("#wrBackup").onclick = () => { const r = wrSaveBackup(); if (!window.Capacitor) $("#wrStatus").textContent = "Backup " + r + "."; };
+$("#wrClose").onclick = async () => { if (W.busy) return; if (!W.done && (W.cli || W.conn)) { $("#wrStatus").textContent = "Leaving without saving…"; await wrEnd("exit"); } $("#wrDlg").close(); };
+$("#wrDlg").addEventListener("cancel", e => { e.preventDefault(); $("#wrClose").click(); });
+async function wrConnect(mode) {
+  wrState("busy"); $("#wrWarn").innerHTML = ""; $("#wrTab").hidden = true;
+  $("#wrStatus").textContent = window.Capacitor ? "Looking for the flight controller…" : "Pick your flight controller in the list.";
+  const warns = [];
+  try {
+    W.conn = await FCUSB.connect(mode);
+    W.conn.transport.onClose = () => { if (W.ending || W.done) return; W.conn = null; W.cli = null; $("#wrStatus").textContent = "The quad was disconnected. Nothing was saved, so its settings haven't changed."; wrState("idle"); };
+    $("#wrStatus").textContent = "Talking to the flight controller…";
+    const i = W.info = await W.conn.client.info();
+    $("#wrIntro").hidden = true;
+    $("#wrInfo").innerHTML = `<b>${esc(i.name || "Unnamed quad")}</b> · ${esc(i.variant === "BTFL" ? "Betaflight " + i.version : i.variant + " " + i.version)} · ${esc(i.board || "")}`; $("#wrInfo").hidden = false;
+    if (i.variant !== "BTFL") throw new Error("This flight controller isn't running Betaflight, so Tune Lab won't write to it.");
+    if (S.wr.craft && i.name && i.name.trim() !== S.wr.craft.trim()) { W.nameWarn = true; warns.push(`This log came from <b>${esc(S.wr.craft)}</b>, but the quad plugged in is called <b>${esc(i.name)}</b>. Only send the patch to the quad the log came from.`); }
+    const mm = v => String(v).split(".").slice(0, 2).join(".");
+    if (S.wr.fw && mm(S.wr.fw) !== mm(i.version)) warns.push(`The log was recorded on Betaflight ${esc(S.wr.fw)}, but the quad now runs ${esc(i.version)}. Settings can change between versions, so check the table carefully.`);
+    $("#wrStatus").textContent = "Opening the CLI and backing up your settings…";
+    W.cli = FCUSB.Cli(W.conn.transport); await W.cli.enter();
+    W.backup = (await W.cli.run("diff all", 25000)).trim();
+    if (W.backup.length < 40 || !/(^|\n)(# version|set |board_name|defaults)/.test(W.backup)) throw new Error("Couldn't read a backup of the quad's settings, so nothing was written.");
+    W.backup = `# Backup made by PitBox Tune Lab before sending a patch, ${new Date().toLocaleString()}\n# To put it back: in Betaflight's CLI type  defaults nosave  then paste this whole file, then type  save\n\n` + W.backup + "\n";
+    const where = wrSaveBackup();
+    $("#wrStatus").textContent = "Reading the current values…";
+    const rows = [];
+    for (const l of S.wr.lines) {
+      const st = wrSet(l);
+      if (!st) { rows.push({ l, cmd: true }); continue; }
+      const now = await W.cli.get(st.key);
+      rows.push({ l, key: st.key, val: st.val, now, bad: now == null, same: now != null && normV(now) === normV(st.val) });
+    }
+    W.plan = rows;
+    const sets = rows.filter(r => !r.cmd), todo = sets.filter(r => !r.bad && !r.same);
+    if (rows.some(r => r.bad)) warns.push("This firmware doesn't have the settings marked ✗, so they'll be skipped.");
+    $("#wrTab").innerHTML = `<thead><tr><th>Setting</th><th class=n>On the quad now</th><th class=n>New value</th></tr></thead><tbody>${rows.map(r => r.cmd ? `<tr><td><code>${esc(r.l)}</code></td><td class=n>–</td><td class=n>${/simplified_tuning\s+apply/i.test(r.l) ? "work out PIDs from the sliders" : "run"}</td></tr>` : `<tr><td><code>${esc(r.key)}</code></td><td class="n ${r.same ? "same" : ""}">${r.bad ? '<span class="bad">✗ not found</span>' : esc(r.now)}</td><td class="n ${r.same ? "same" : "ok"}">${esc(r.val)}${r.same ? " (already set)" : ""}</td></tr>`).join("")}</tbody>`;
+    $("#wrTab").hidden = false;
+    $("#wrWarn").innerHTML = warns.map(w => `<div class="wrwarn">⚠ ${w}</div>`).join("");
+    if (sets.length && !todo.length) {
+      $("#wrStatus").textContent = `Backup ${where}. Everything in this patch is already on the quad, so there's nothing to write. Press Cancel to restart the quad without changes.`;
+      wrState("idle"); $("#wrConnect").hidden = true; $("#wrAlt").hidden = true; $("#wrBackup").hidden = false; return;
+    }
+    $("#wrStatus").textContent = `Backup ${where}. Check the changes, then press Write & save.`;
+    wrState("ready");
+  } catch (e) {
+    const wasCli = !!W.cli; await wrEnd("exit");
+    $("#wrStatus").textContent = usbErr(e) + (wasCli ? " The quad has restarted without saving, so nothing changed." : "");
+    $("#wrWarn").innerHTML = warns.map(w => `<div class="wrwarn">⚠ ${w}</div>`).join(""); W.ending = false; wrState("idle");
+  }
+}
+$("#wrGo").onclick = async () => {
+  if (!W.cli || !W.plan) return;
+  if (W.nameWarn && !confirm(`The quad's name doesn't match the log (${S.wr.craft} vs ${W.info.name}). Write this patch to it anyway?`)) return;
+  wrState("busy"); const errs = [];
+  try {
+    for (const r of W.plan) {
+      if (r.bad || r.same) continue;
+      $("#wrStatus").textContent = `Writing ${r.l}…`;
+      const out = await W.cli.run(r.l, r.cmd ? 8000 : 4000);
+      if (W.cli.isError(out)) errs.push(`${r.l} → ${out.trim().split("\n").find(x => x.trim()) || "error"}`);
+    }
+    if (!errs.length) {
+      $("#wrStatus").textContent = "Checking the new values…";
+      for (const r of W.plan) { if (r.cmd || r.bad || r.same) continue; const now = await W.cli.get(r.key); if (normV(now) !== normV(r.val)) errs.push(`${r.key} reads back as ${now ?? "nothing"}, expected ${r.val}`); }
+    }
+  } catch (e) { errs.push(usbErr(e)); }
+  if (errs.length) {
+    await wrEnd("exit"); W.ending = false;
+    $("#wrWarn").innerHTML = `<div class="wrwarn">⚠ Stopped before saving:<br>${errs.map(esc).join("<br>")}</div>`;
+    $("#wrStatus").textContent = "The quad has restarted without saving, so its settings haven't changed. You can still copy the patch into Betaflight's CLI tab by hand.";
+    wrState("idle"); return;
+  }
+  $("#wrStatus").textContent = "Saving…"; W.done = true;
+  await wrEnd("save");
+  $("#wrStatus").textContent = "Saved. The quad is restarting with the new settings. Props on, fly one gentle pack, then land and feel the motors. If they're too hot to hold, put the backup back (how to do it is at the top of the backup file). Then compare the two logs in Before & after.";
+  wrState("done");
+};
+
 function showEmpty() { $("#empty").hidden = false; $("#report").hidden = true; }
 
 function typeCli(html) {
@@ -2650,6 +2821,8 @@ function renderAll() {
   if (!adv.cli.length && !adv.logCli.length) lines.push(`<span class="c"># Nothing to change from this flight</span>`);
   else lines.push("save");
   typeCli(lines.join("\n"));
+  S.wr = { lines: [...adv.cli, ...adv.logCli].map(l => l.trim()).filter(l => l && !l.startsWith("#")), craft: fl.craft || "", fw: fl.fw.str || "" };
+  $("#sendCli").hidden = !(S.wr.lines.length && (FCUSB.supported() || window.Capacitor));
   $("#cliNote").textContent = adv.cli.length ? (adv.pidMode === "sliders" ? "Simplified tuning is on, so changes go through the sliders. Paste into the CLI tab, then fly one pack before changing anything else." : "Paste into the CLI tab of Betaflight Configurator, then fly one pack before changing anything else.") : "Your tune doesn't need changes from this flight.";
   // pid table
   const t = adv.pidTable; const showF = t.some(r => r.cur.F != null);
