@@ -72,6 +72,10 @@ Fly a pack, apply the suggested change, fly the same kind of pack again, then op
 
 Two packs on the same tune also show how much the numbers move by themselves, which is worth knowing before trusting any single log.
 
+### Community results
+
+Press **Share to community results** to publish your before & after as a public entry (a GitHub issue you check before posting, no log file uploaded). **Community results** in the same tab lists what everyone has shared: the quad, what changed, the scores before and after, and the verdict. Browse them on GitHub too: [shared results](https://github.com/SonnysRage/pitbox-tune-lab/issues?q=label%3Aresult).
+
 <img src="docs/images/before-after.jpg" alt="Before and after comparison of two flights" width="760">
 
 ## Feedback

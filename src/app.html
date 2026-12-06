@@ -67,6 +67,17 @@ button,select,input{font:inherit;color:inherit}
 .tab:hover{color:var(--ink)}
 .tab[aria-selected=true]{color:#fff}
 .tab[aria-selected=true]::after{transform:scaleX(1)}
+.tab.tabcmp{color:var(--yaw);margin-left:6px;border:1px solid rgba(56,225,255,.45);border-bottom:0;border-radius:6px 6px 0 0;background:linear-gradient(180deg,rgba(56,225,255,.14),transparent);display:flex;align-items:center;gap:6px}
+.tab.tabcmp::after{background:var(--yaw);box-shadow:0 0 14px var(--yaw)}
+.tab.tabcmp[aria-selected=true]{color:#fff}
+.newchip{font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:1px 6px;border-radius:3px;background:var(--pitch);color:#fff;box-shadow:0 0 10px rgba(255,46,151,.6)}
+.cmpcta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 18px;padding:14px 16px;border:1px solid rgba(56,225,255,.45);border-radius:6px;background:linear-gradient(90deg,rgba(56,225,255,.10),rgba(255,46,151,.06))}
+.cmpcta .ic{font-size:26px;color:var(--yaw);text-shadow:0 0 12px var(--yaw)}
+.cmpcta div{flex:1 1 260px;font-size:14px;color:var(--mute)}
+.cmpcta b{display:block;color:#fff;font-size:16px;margin-bottom:2px}
+.commres{max-height:60vh;overflow:auto;margin-top:12px}
+.commres table{font-size:13px}
+.commsum{font-size:14px;color:var(--mute);margin-top:8px}
 .pane{display:none;padding-block:22px 48px}
 .pane.on{display:block;animation:paneIn .45s cubic-bezier(.2,.8,.2,1)}
 @keyframes paneIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -346,7 +357,7 @@ details summary{cursor:pointer;color:var(--roll)}
       <button class="tab" role="tab" data-p="fl" aria-selected="false">Flight trace</button>
       <button class="tab" role="tab" data-p="mo" aria-selected="false">Motors</button>
       <button class="tab" role="tab" data-p="su" aria-selected="false">Setup</button>
-      <button class="tab" role="tab" data-p="cmp" aria-selected="false">Before &amp; after</button>
+      <button class="tab tabcmp" role="tab" data-p="cmp" aria-selected="false"><span aria-hidden="true">⇄</span> Before &amp; after <span class="newchip">New</span></button>
     </nav>
 
     <div class="pane on" id="p-ov">
@@ -369,6 +380,7 @@ details summary{cursor:pointer;color:var(--roll)}
             <pre id="cli"></pre>
           </div>
           <p class="note" id="cliNote" style="margin:8px 2px 6px"></p>
+          <div class="cmpcta" id="cmpCta"><span class="ic" aria-hidden="true">⇄</span><div><b>Did the change work? Prove it.</b>Paste the patch, fly the same kind of pack again, then compare the two logs in <b style="display:inline;font-size:inherit">Before &amp; after</b>: what changed, the step response before and after, and a verdict you can share.</div><button class="btn" id="cmpCtaBtn">Open Before &amp; after</button></div>
           <p class="note" style="margin:0 2px 18px">Advice is a guide only and you fly at your own risk. Increases are capped at 10% per pack and 30% above this quad's first analysed tune. <button class="linkbtn" id="resetBase">Reset safety baseline</button></p>
           <div id="pidTableWrap" class="scroll"></div>
           <div id="buildBox" style="margin-top:18px"></div>
@@ -429,6 +441,7 @@ details summary{cursor:pointer;color:var(--roll)}
           <select id="cmpPick" aria-label="Other flight in this file"></select>
           <button class="btn" id="cmpUsePick">Compare with this flight</button>
           <button class="btn pri" id="cmpOpen">Open the other log…</button>
+          <button class="btn" id="commBtn1">Community results</button>
           <input type="file" id="cmpFile" hidden>
         </div>
         <p class="note" id="cmpErr"></p>
@@ -437,7 +450,7 @@ details summary{cursor:pointer;color:var(--roll)}
         <div class="cmphead">
           <div><span class="cmptag b">Before</span> <span id="cmpBName"></span></div>
           <div><span class="cmptag a">After</span> <span id="cmpAName"></span></div>
-          <div class="cmpbtns"><button class="btn" id="cmpSwap">Swap</button><button class="btn" id="cmpCopy">Copy summary</button><button class="btn" id="cmpClear">Clear</button></div>
+          <div class="cmpbtns"><button class="btn" id="cmpSwap">Swap</button><button class="btn" id="cmpCopy">Copy summary</button><button class="btn pri" id="cmpShare">Share to community results</button><button class="btn" id="commBtn2">Community results</button><button class="btn" id="cmpClear">Clear</button></div>
         </div>
         <div class="cmpverdict" id="cmpVerdict"></div>
         <div id="cmpWarn"></div>
@@ -473,6 +486,22 @@ details summary{cursor:pointer;color:var(--roll)}
   <pre id="fbPrev"></pre>
   <p class="note">Opens a public GitHub issue (free GitHub account needed). To include the log, drag it into the issue. GitHub won't take .bbl files directly, so zip it first. Issues are public, so don't attach a log with GPS data from near your home.</p>
   <div class="row"><button class="btn pri" id="fbGo">Open GitHub issue</button><button class="btn" id="fbCopy">Copy stats</button><button class="btn" id="fbCancel">Cancel</button><span class="note" id="fbNote"></span></div>
+</dialog>
+<dialog class="fb" id="shareDlg" aria-labelledby="shareTitle">
+  <h2 id="shareTitle">Share to community results</h2>
+  <p class="note" style="margin:0">This publishes your before &amp; after as a <b>public</b> entry, so other pilots can see which changes helped on which builds. It opens a GitHub issue (free account needed) that you can check before posting. No log file is uploaded.</p>
+  <label for="shareNote">Anything to add? (optional)</label>
+  <textarea id="shareNote" placeholder="e.g. felt much more locked in, motors a bit warmer"></textarea>
+  <label>What gets published</label>
+  <pre id="sharePrev"></pre>
+  <div class="row"><button class="btn pri" id="shareGo">Open GitHub issue</button><button class="btn" id="shareCancel">Cancel</button><span class="note" id="shareNoteMsg"></span></div>
+</dialog>
+<dialog class="fb" id="commDlg" aria-labelledby="commTitle" style="max-width:980px">
+  <h2 id="commTitle">Community results</h2>
+  <p class="note" style="margin:0">Before &amp; after results that pilots have shared. Each one is a public GitHub issue: click through to see the full entry. Results depend on the quad and how the packs were flown, so treat them as examples, not rules.</p>
+  <div class="commsum" id="commSum">Loading…</div>
+  <div class="commres scroll"><table id="commTable"></table></div>
+  <div class="row"><a class="btn" id="commAll" href="https://github.com/SonnysRage/pitbox-tune-lab/issues?q=label%3Aresult" target="_blank" rel="noopener">Open on GitHub</a><button class="btn" id="commClose">Close</button></div>
 </dialog>
 <dialog class="fb" id="usbDlg" aria-labelledby="usbTitle">
   <h2 id="usbTitle">Read logs from your quad</h2>
@@ -1088,6 +1117,76 @@ $("#cmpCopy").onclick = async () => {
   L.push("", "https://sonnysrage.github.io/pitbox-tune-lab/");
   try { await navigator.clipboard.writeText(L.join("\n")); $("#cmpCopy").textContent = "Copied"; setTimeout(() => $("#cmpCopy").textContent = "Copy summary", 1500); } catch (e) { $("#cmpCopy").textContent = "Couldn't copy"; }
 };
+
+// ---------- Make Before & after easy to find ----------
+const openCmpTab = () => { const t = document.querySelector('.tab[data-p="cmp"]'); t.click(); t.scrollIntoView({ block: "nearest" }); document.querySelector("#tabs").scrollIntoView({ behavior: "smooth", block: "start" }); };
+$("#cmpCtaBtn").onclick = openCmpTab;
+
+// ---------- Community results (public GitHub issues titled "Result: …") ----------
+const RES_REPO = "SonnysRage/pitbox-tune-lab";
+function shareData() {
+  const { B, A, diff, rows, patch, v, warns } = S.cmp.view, u = userBuild(), r = (x, d = 1) => x == null || isNaN(x) ? null : +(+x).toFixed(d);
+  const pick = l => { const x = rows.find(q => q.label === l); return x ? [r(x.b), r(x.a)] : null; };
+  return {
+    app: "pitbox-tune-lab", v: 1, verdict: v.title,
+    build: { prop: u.prop ? +u.prop : null, blades: u.blades ? +u.blades : null, auw: u.auw, hoverHz: r(A.adv.build && A.adv.build.hoverHz, 0), power: A.adv.build && A.adv.build.power || null },
+    fw: (A.fl.fwString || "").split(" (")[0], fsHz: r(A.fl.fs, 0),
+    changed: diff.slice(0, 25).map(([k, b, a]) => [k, String(b), String(a)]),
+    patchApplied: patch.length ? (patch.every(p => p.ok) ? "yes" : patch.some(p => p.ok) ? "partly" : "no") : "none",
+    scores: { overall: pick("Tune score"), tracking: pick("Tracking"), propwash: pick("Propwash"), noise: pick("Noise"), motors: pick("Motors") },
+    roll: { overshoot: pick("Roll overshoot"), bounce: pick("Roll bounce-back"), settleMs: pick("Roll settle time"), d50ms: pick("Roll time to 50%") },
+    pitch: { overshoot: pick("Pitch overshoot"), bounce: pick("Pitch bounce-back"), settleMs: pick("Pitch settle time"), d50ms: pick("Pitch time to 50%") },
+    propwashDps: pick("Propwash wobble"), gyroDb: pick("Gyro noise (filtered)"),
+    packs: { secs: [r(B.an.durationSec, 0), r(A.an.durationSec, 0)], comparable: !warns.length },
+  };
+}
+function shareText(d, note) {
+  const f = p => p ? `${p[0] ?? "–"} → ${p[1] ?? "–"}` : "–";
+  const L = [`**Verdict:** ${d.verdict}`, ""];
+  if (note) L.push(note, "");
+  L.push(`**Quad:** ${d.build.prop ? d.build.prop + '"' : "props not given"}${d.build.blades ? ", " + d.build.blades + "-blade" : ""}${d.build.auw ? ", " + d.build.auw + " g" : ""} · ${d.fw} · logged at ${d.fsHz} Hz`, `**Suggested patch applied:** ${d.patchApplied}`, "");
+  if (d.changed.length) L.push("**What changed**", ...d.changed.slice(0, 12).map(([k, b, a]) => `- \`${k}\`: ${b} → ${a}`), "");
+  L.push("| | Before → after |", "|---|---|", `| Tune score | ${f(d.scores.overall)} |`, `| Tracking | ${f(d.scores.tracking)} |`, `| Propwash | ${f(d.scores.propwash)} |`, `| Noise | ${f(d.scores.noise)} |`,
+    `| Roll overshoot % | ${f(d.roll.overshoot)} |`, `| Roll bounce-back % | ${f(d.roll.bounce)} |`, `| Pitch overshoot % | ${f(d.pitch.overshoot)} |`, `| Pitch bounce-back % | ${f(d.pitch.bounce)} |`, `| Propwash wobble °/s | ${f(d.propwashDps)} |`, `| Gyro noise dB | ${f(d.gyroDb)} |`);
+  if (!d.packs.comparable) L.push("", "_The two packs were flown differently, so this is a rough guide._");
+  L.push("", "<details><summary>Data (read by the app)</summary>", "", "```json", JSON.stringify(d), "```", "</details>");
+  return L.join("\n");
+}
+$("#cmpShare").onclick = () => { if (!S.cmp || !S.cmp.view) return; $("#sharePrev").textContent = shareText(shareData(), ""); $("#shareNoteMsg").textContent = ""; $("#shareDlg").showModal(); };
+$("#shareCancel").onclick = () => $("#shareDlg").close();
+$("#shareGo").onclick = async () => {
+  const d = shareData(), note = $("#shareNote").value.trim().slice(0, 600);
+  const title = `Result: ${d.verdict} · ${d.build.prop ? d.build.prop + '" · ' : ""}${d.fw}`;
+  let body = shareText(d, note);
+  const base = `https://github.com/${RES_REPO}/issues/new?template=result.md&labels=result&title=${encodeURIComponent(title)}&body=`;
+  if (encodeURIComponent(body).length > 7000) { d.changed = d.changed.slice(0, 8); body = shareText(d, note); }
+  const url = base + encodeURIComponent(body);
+  if (window.Capacitor) location.href = url; else window.open(url, "_blank", "noopener");
+  $("#shareDlg").close();
+};
+async function loadCommunity() {
+  $("#commSum").textContent = "Loading…"; $("#commTable").innerHTML = "";
+  try {
+    let items = [];
+    for (let page = 1; page <= 3; page++) {
+      const res = await fetch(`https://api.github.com/repos/${RES_REPO}/issues?state=all&per_page=100&page=${page}`, { headers: { Accept: "application/vnd.github+json" } });
+      if (!res.ok) throw new Error(res.status === 403 ? "GitHub's limit for anonymous lookups was hit. Try again in a few minutes, or open the list on GitHub." : "GitHub didn't answer (" + res.status + ").");
+      const got = await res.json(); items = items.concat(got); if (got.length < 100) break;
+    }
+    const results = items.filter(i => !i.pull_request && /^Result:/i.test(i.title || "")).map(i => {
+      let d = null; const m = /```json\s*([\s\S]*?)```/.exec(i.body || ""); if (m) { try { d = JSON.parse(m[1]); } catch (e) {} }
+      return { i, d: d && d.app === "pitbox-tune-lab" ? d : null };
+    });
+    if (!results.length) { $("#commSum").textContent = "No results shared yet. Be the first: compare two flights, then press Share to community results."; return; }
+    const n = results.length, better = results.filter(x => x.d && /^Better/.test(x.d.verdict)).length, worse = results.filter(x => x.d && /^Worse/.test(x.d.verdict)).length;
+    $("#commSum").textContent = `${n} result${n > 1 ? "s" : ""} shared · ${better} better · ${worse} worse · ${n - better - worse} no clear change or other`;
+    const fmt = p => p && p[0] != null && p[1] != null ? `${Math.round(p[0])} → ${Math.round(p[1])}` : "–";
+    const chg = d => d && d.changed && d.changed.length ? d.changed.slice(0, 3).map(c => `${c[0]} ${c[1]}→${c[2]}`).join(", ") + (d.changed.length > 3 ? ` +${d.changed.length - 3} more` : "") : "–";
+    $("#commTable").innerHTML = `<thead><tr><th>Date</th><th>Quad</th><th>Firmware</th><th>What changed</th><th class=n>Score</th><th class=n>Propwash</th><th>Verdict</th><th></th></tr></thead><tbody>${results.map(({ i, d }) => `<tr><td>${esc((i.created_at || "").slice(0, 10))}</td><td>${d && d.build && d.build.prop ? esc(d.build.prop + '"') + (d.build.auw ? " · " + esc(d.build.auw + " g") : "") : "–"}</td><td>${esc(d ? d.fw || "–" : "–")}</td><td>${esc(chg(d))}</td><td class=n>${esc(fmt(d && d.scores && d.scores.overall))}</td><td class=n>${esc(fmt(d && d.scores && d.scores.propwash))}</td><td>${esc(d ? d.verdict : i.title.replace(/^Result:\s*/i, ""))}${d && d.packs && d.packs.comparable === false ? ' <span class="lowc">rough</span>' : ""}</td><td><a href="${esc(i.html_url)}" target="_blank" rel="noopener">View</a></td></tr>`).join("")}</tbody>`;
+  } catch (e) { $("#commSum").textContent = "Couldn't load results here: " + (e.message || e) + " Use Open on GitHub instead."; }
+}
+const openComm = () => { $("#commDlg").showModal(); loadCommunity(); };
+$("#commBtn1").onclick = openComm; $("#commBtn2").onclick = openComm; $("#commClose").onclick = () => $("#commDlg").close();
 
 // ---------- Pinning ----------
 $("#pinBtn").onclick = () => { const { an, fl } = S; S.pinned = { label: `${fl.craft || S.name} (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`, step: an.step.map(s => s ? { t: s.t, y: Array.from(s.y), metrics: s.metrics } : null) }; try { localStorage.setItem("tunelab.pinned", JSON.stringify(S.pinned)); } catch (e) {} renderAll(); };
