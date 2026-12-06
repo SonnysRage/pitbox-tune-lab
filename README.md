@@ -60,6 +60,20 @@ You can also tell it your **prop size, blade count and all-up weight** at the to
 
 Thanks to Volker for these ideas.
 
+## Before & after: did the change work?
+
+Fly a pack, apply the suggested change, fly the same kind of pack again, then open the **Before & after** tab and load the other log. Tune Lab shows:
+
+- which settings changed, and whether the suggested patch was actually applied
+- the step response before (dashed) and after (solid) on each axis
+- scores, bounce-back, propwash, noise and motor numbers side by side
+- a verdict (better, worse or no clear difference), with a warning if the two packs were flown too differently to compare fairly
+- a **Copy summary** button for posting the result
+
+Two packs on the same tune also show how much the numbers move by themselves, which is worth knowing before trusting any single log.
+
+<img src="docs/images/before-after.jpg" alt="Before and after comparison of two flights" width="760">
+
 ## Feedback
 
 Spotted the advice getting something wrong? Hit **Send feedback** in the app. It opens a GitHub issue pre-filled with the flight's stats (build info, detected values, step response numbers and the advice it gave), and you can drag in the zipped log too. It's for making the detection and advice better, not for personal tuning help.

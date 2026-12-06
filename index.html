@@ -175,6 +175,22 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .usbinfo b{color:#fff}
 .uprog{height:8px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-top:12px}
 .uprog i{display:block;height:100%;width:0;background:var(--yaw);box-shadow:0 0 10px var(--yaw)}
+.cmprow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.cmprow label{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:14px}
+.cmprow select{background:var(--code);border:1px solid var(--line);border-radius:4px;height:40px;padding:0 8px;color:var(--ink);max-width:320px}
+.cmphead{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;font-size:14px;color:var(--mute)}
+.cmphead .cmpbtns{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.cmptag{display:inline-block;padding:2px 8px;border-radius:3px;font-weight:700;font-size:12px;letter-spacing:.06em;margin-right:4px}
+.cmptag.b{border:1px dashed var(--mute);color:var(--ink)}
+.cmptag.a{background:var(--roll);color:#04110a}
+.cmpverdict{margin-top:20px;padding:18px 20px;border:1px solid var(--line);border-radius:6px;background:var(--glass)}
+.cmpverdict b{font-size:22px;color:#fff;display:block;margin-bottom:6px}
+.cmpverdict.good{border-color:var(--good);box-shadow:0 0 22px rgba(57,255,136,.18)}
+.cmpverdict.bad{border-color:var(--bad);box-shadow:0 0 22px rgba(255,46,95,.18)}
+.cmpwarn{margin-top:12px;padding:10px 14px;border-left:3px solid var(--warn);background:rgba(255,200,0,.06);font-size:14px}
+td.up{color:var(--good)} td.down{color:var(--bad)}
+.plist{list-style:none;padding:0;margin:0 0 14px;font-size:14px}.plist li{margin:4px 0}
+.ptick{color:var(--good);font-weight:700} .pcross{color:var(--bad);font-weight:700}
 .ucheck:not([hidden]){display:flex!important;align-items:center;gap:8px;margin:12px 0 0!important}
 .btn.danger:hover:not(:disabled){border-color:var(--bad);box-shadow:0 0 14px rgba(255,46,95,.45)}
 #installBtn{background:none;color:var(--roll);box-shadow:none;outline:1px solid var(--roll);outline-offset:-1px}
@@ -349,6 +365,7 @@ details summary{cursor:pointer;color:var(--roll)}
       <button class="tab" role="tab" data-p="fl" aria-selected="false">Flight trace</button>
       <button class="tab" role="tab" data-p="mo" aria-selected="false">Motors</button>
       <button class="tab" role="tab" data-p="su" aria-selected="false">Setup</button>
+      <button class="tab" role="tab" data-p="cmp" aria-selected="false">Before &amp; after</button>
     </nav>
 
     <div class="pane on" id="p-ov">
@@ -418,6 +435,38 @@ details summary{cursor:pointer;color:var(--roll)}
         <div><h3>Average motor output</h3><p class="sub">A motor that works much harder than the rest points to CG, a damaged prop or a tired motor.</p><div class="bars" id="motBars"></div>
           <h3 style="margin-top:22px">Motor output noise</h3><p class="sub">Jitter above 100 Hz in each motor's command. High values mean hot motors.</p><div class="bars" id="motNoise"></div></div>
         <div><h3>Summary</h3><div class="scroll"><table id="motTable"></table></div></div>
+      </div>
+    </div>
+
+    <div class="pane" id="p-cmp">
+      <div id="cmpStart">
+        <h3>Did the change work?</h3>
+        <p class="sub">Compare this flight with another one on the same quad: a flight before you changed the tune and one after. You'll see what changed, whether the suggested patch was applied, the step response before and after, and a verdict.</p>
+        <p class="note">For a fair test, fly the same kind of pack both times: hover, a few rolls and flips, and 5–6 throttle chops.</p>
+        <div class="row cmprow">
+          <label>This flight is the <select id="cmpRole"><option value="before">Before</option><option value="after">After</option></select></label>
+          <select id="cmpPick" aria-label="Other flight in this file"></select>
+          <button class="btn" id="cmpUsePick">Compare with this flight</button>
+          <button class="btn pri" id="cmpOpen">Open the other log…</button>
+          <input type="file" id="cmpFile" hidden>
+        </div>
+        <p class="note" id="cmpErr"></p>
+      </div>
+      <div id="cmpOut" hidden>
+        <div class="cmphead">
+          <div><span class="cmptag b">Before</span> <span id="cmpBName"></span></div>
+          <div><span class="cmptag a">After</span> <span id="cmpAName"></span></div>
+          <div class="cmpbtns"><button class="btn" id="cmpSwap">Swap</button><button class="btn" id="cmpCopy">Copy summary</button><button class="btn" id="cmpClear">Clear</button></div>
+        </div>
+        <div class="cmpverdict" id="cmpVerdict"></div>
+        <div id="cmpWarn"></div>
+        <div class="grid2" style="margin-top:22px">
+          <div><h3>What changed in the tune</h3><div id="cmpPatch"></div><div class="scroll"><table id="cmpCfg"></table></div></div>
+          <div><h3>Before vs after</h3><div class="scroll"><table id="cmpMetrics"></table></div></div>
+        </div>
+        <h3 style="margin-top:26px">Step response</h3>
+        <p class="sub">Dashed: before. Solid: after. Closer to the flat line at 1.0, with less bump and bounce, is better.</p>
+        <div class="grid3" id="cmpSteps"></div>
       </div>
     </div>
 
@@ -2530,6 +2579,7 @@ function heatRange(list) { let hi = -Infinity; const vals = []; for (const hm of
 // ---------- Render everything ----------
 function renderAll() {
   const { fl, an, adv } = S;
+  renderCompare();
   // strip
   $("#fileMeta").textContent = S.name;
   const flights = [...$("#flightSel").options]; const idx = flights.findIndex(o => +o.value === S.cur);
@@ -2603,11 +2653,144 @@ function drawVisible(anim) {
   if (on === "p-st") { [0, 1, 2].forEach(a => run("stp" + a, 1200 + a * 200, p => drawStep($("#stp" + a), [a], { band: true, pinned: true, p }))); [0, 1, 2].forEach(a => run("stc" + a, 1200 + a * 200, p => drawStepClass($("#stc" + a), a, p))); }
   if (on === "p-nz") run("nz", 900, p => drawNoise(p));
   if (on === "p-fl") run("fl", 900, p => drawTrace(p));
+  if (on === "p-cmp" && S.cmp && S.cmp.view) [0, 1, 2].forEach(a => run("cmps" + a, 1200 + a * 200, p => drawCmpStep($("#cmps" + a), a, p)));
   if (on === "p-mo") requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".bars .fl").forEach(b => b.style.width = b.dataset.w)));
 }
 let rT; const ro = new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(() => drawVisible(false), 60); }); ro.observe(document.body);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawVisible);
 new MutationObserver(drawVisible).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+// ---------- Before & after ----------
+S.cmp = null;
+function cmpFillPick() {
+  const opts = [...$("#flightSel").options].filter(o => +o.value !== S.cur);
+  $("#cmpPick").innerHTML = opts.map(o => `<option value="${o.value}">${esc(o.textContent)}</option>`).join("");
+  $("#cmpPick").hidden = $("#cmpUsePick").hidden = !opts.length;
+}
+function cmpAnalyse(file, i, name) {
+  const log = file.decode(i); if (log.rows < 500) throw new Error("That flight is too short to analyse.");
+  const fl = AN.buildFlight(log); const an = AN.analyze(fl); const adv = ADV.advise(fl, an, { build: userBuild() });
+  return { fl, an, adv, label: name };
+}
+const flightLabel = (name, i) => { const o = [...$("#flightSel").options]; const k = o.findIndex(x => +x.value === i); return o.length > 1 && k >= 0 ? `${name} · flight ${k + 1}` : name; };
+async function cmpStart(file, i, name) {
+  $("#cmpErr").textContent = ""; busy(true, "Analysing the other flight…"); await tick();
+  try { const other = cmpAnalyse(file, i, name); S.cmp = { other, otherIsAfter: $("#cmpRole").value === "before" }; busy(false); renderCompare(); drawVisible(true); }
+  catch (e) { busy(false); $("#cmpErr").textContent = e.message || String(e); }
+}
+$("#cmpUsePick").onclick = () => { const i = +$("#cmpPick").value; cmpStart(S.file, i, flightLabel(S.name, i)); };
+$("#cmpOpen").onclick = () => $("#cmpFile").click();
+$("#cmpFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const file = BBL.decodeFile(await f.arrayBuffer());
+    const usable = file.ranges.map((r, i) => ({ i, b: r.end - r.start })).filter(x => x.b > 20000);
+    if (!usable.length) throw new Error("No flights long enough to analyse in that file.");
+    const big = usable.reduce((a, b) => b.b > a.b ? b : a);
+    await cmpStart(file, big.i, f.name + (usable.length > 1 ? ` · flight ${usable.indexOf(big) + 1} of ${usable.length}` : ""));
+  } catch (err) { $("#cmpErr").textContent = err.message || String(err); }
+};
+$("#cmpSwap").onclick = () => { if (!S.cmp) return; S.cmp.otherIsAfter = !S.cmp.otherIsAfter; renderCompare(); drawVisible(true); };
+$("#cmpClear").onclick = () => { S.cmp = null; renderCompare(); };
+function cmpSides() {
+  const cur = { fl: S.fl, an: S.an, adv: S.adv, label: flightLabel(S.name, S.cur) }, o = S.cmp.other;
+  return S.cmp.otherIsAfter ? { B: cur, A: o } : { B: o, A: cur };
+}
+// header keys that say nothing about the tune
+const CMP_SKIP = /^(Field |Log start|Firmware date|Firmware revision|Board information|Craft name|Product|Data version|I interval|P interval|P ratio|log_start|H |acc_1G|gyro_scale|vbatref|currentSensor|deviceUID|motorOutput)/i;
+const cmpPri = k => /simplified|^p_|^i_|^d_|^f_|feedforward|d_max|d_min|pid|lpf|lowpass|notch|rpm|filter|iterm|anti_gravity|tpa|rates?|expo|thrust|dyn_idle|motor_output|throttle_boost/i.test(k) ? 0 : 1;
+function cmpConfigDiff(B, A) {
+  const rb = B.fl.header.raw, ra = A.fl.header.raw, keys = [...new Set([...Object.keys(rb), ...Object.keys(ra)])];
+  return keys.filter(k => !CMP_SKIP.test(k) && (rb[k] ?? "") !== (ra[k] ?? "")).sort((x, y) => cmpPri(x) - cmpPri(y) || x.localeCompare(y)).map(k => [k, rb[k] ?? "–", ra[k] ?? "–"]);
+}
+function cmpPatchCheck(B, A) {
+  const ra = A.fl.header.raw, out = [];
+  for (const l of B.adv.cli) { const m = /^set (\w+) = (.+)$/.exec(l.trim()); if (!m) continue; const want = m[2].trim(), got = ra[m[1]]; out.push({ key: m[1], want, got: got ?? "not in log", ok: got != null && String(got).replace(/\s/g, "") === want.replace(/\s/g, "") }); }
+  return out;
+}
+function cmpRows(B, A) {
+  const sb = B.adv.scores, sa = A.adv.scores, R = [];
+  const add = (label, b, a, better, fmt) => R.push({ label, b, a, better, fmt });
+  for (const [k, l] of [["overall", "Tune score"], ["tracking", "Tracking"], ["propwash", "Propwash"], ["noise", "Noise"], ["motors", "Motors"]]) add(l, sb[k], sa[k], "up", v => f0(v));
+  for (const a of [0, 1]) {
+    const mb = B.an.step[a] && B.an.step[a].metrics, ma = A.an.step[a] && A.an.step[a].metrics; if (!mb || !ma) continue;
+    add(`${AXN[a]} bounce-back`, mb.bounce, ma.bounce, "down", v => f1(v) + "%");
+    add(`${AXN[a]} overshoot`, mb.overshoot, ma.overshoot, "down", v => f0(v) + "%");
+    add(`${AXN[a]} time to 50%`, mb.delay50, ma.delay50, "down", v => f1(v) + " ms");
+    add(`${AXN[a]} settle time`, mb.settleMs, ma.settleMs, "down", v => f0(v) + " ms");
+  }
+  add("Propwash wobble", B.an.prop.rmsDps, A.an.prop.rmsDps, "down", v => f1(v) + "°/s");
+  const gdb = an => { const d = (an.noise.gyroDb || []).slice(0, 2).filter(Boolean); return d.length ? Math.max(...d.map(x => x.mean)) : null; };
+  add("Gyro noise (filtered)", gdb(B.an), gdb(A.an), "down", v => f0(v) + " dB");
+  const dn = an => Math.max(...(an.noise.dtermHF || []).slice(0, 2).filter(x => x != null), 0) || null;
+  add("D-term noise", dn(B.an), dn(A.an), "down", v => f1(v));
+  add("Motor saturation", B.an.motors.satPct, A.an.motors.satPct, "down", v => f1(v) + "%");
+  return R;
+}
+function cmpComparable(B, A) {
+  const w = [];
+  if ((B.fl.craft || "") !== (A.fl.craft || "") || (B.fl.board || "") !== (A.fl.board || "")) w.push(`These look like different quads (${esc(B.fl.craft || "unnamed")} on ${esc(B.fl.board || "?")} vs ${esc(A.fl.craft || "unnamed")} on ${esc(A.fl.board || "?")}). Before and after only means something on the same quad.`);
+  const ratio = (x, y) => x && y ? Math.max(x / y, y / x) : 99;
+  const moves = an => (an.step[0] ? an.step[0].n : 0) + (an.step[1] ? an.step[1].n : 0);
+  const snaps = an => [0, 1].reduce((s, a) => s + (an.step[a] && an.step[a].byClass && an.step[a].byClass.snap ? an.step[a].byClass.snap.n : 0), 0);
+  if (ratio(moves(B.an), moves(A.an)) > 2.2) w.push(`The packs were flown quite differently: ${moves(B.an)} stick moves before vs ${moves(A.an)} after. Step response numbers may differ just because of that.`);
+  if (Math.abs(snaps(B.an) - snaps(A.an)) > 8 && ratio(snaps(B.an), snaps(A.an)) > 2.5) w.push(`${snaps(B.an)} snap moves before vs ${snaps(A.an)} after, so snap behaviour isn't a like-for-like comparison.`);
+  if (ratio(B.an.prop.events, A.an.prop.events) > 2.5 || (!B.an.prop.events !== !A.an.prop.events)) w.push(`Throttle chops: ${B.an.prop.events || 0} before vs ${A.an.prop.events || 0} after, so the propwash comparison is shaky.`);
+  if (ratio(B.an.durationSec, A.an.durationSec) > 2.5) w.push(`Flight length: ${f0(B.an.durationSec)} s vs ${f0(A.an.durationSec)} s.`);
+  if (Math.abs(B.fl.fs - A.fl.fs) > 50) w.push(`Different logging rates (${f0(B.fl.fs)} Hz vs ${f0(A.fl.fs)} Hz), so noise numbers aren't directly comparable.`);
+  return w;
+}
+function cmpVerdict(B, A, diff, warns, rows) {
+  const d = k => (A.adv.scores[k] != null && B.adv.scores[k] != null) ? A.adv.scores[k] - B.adv.scores[k] : 0;
+  const net = 0.45 * d("tracking") + 0.3 * d("propwash") + 0.25 * d("noise");
+  const nr = rows.find(r => r.label.startsWith("Gyro noise")); const noiseUp = nr && nr.b != null && nr.a != null && nr.a - nr.b > 3;
+  if ((B.fl.craft || "") !== (A.fl.craft || "") || (B.fl.board || "") !== (A.fl.board || "")) return { cls: "", title: "Different quads: no verdict", text: "These logs come from different quads, so a better/worse call wouldn't mean anything. The tables below still show how they differ." };
+  if (!diff.length) return { cls: "", title: "Same tune on both flights", text: "No settings changed between these logs, so any difference below comes from how the packs were flown, not from the tune. That's a useful baseline: it shows how much the numbers move by themselves." };
+  let cls, title;
+  if (net > 4) { cls = "good"; title = "Better after the change"; } else if (net < -4) { cls = "bad"; title = "Worse after the change"; } else { cls = ""; title = "No clear difference"; }
+  const parts = [`Tracking ${sgn(d("tracking"))}, propwash ${sgn(d("propwash"))}, noise ${sgn(d("noise"))} (score points).`];
+  if (noiseUp) parts.push("Filtered gyro noise went up by more than 3 dB: check motor temperatures after the next pack.");
+  if (warns.length) parts.push("The packs weren't flown the same way, so treat this as a rough guide (see below).");
+  return { cls, title: warns.length && cls ? title + " (probably)" : title, text: parts.join(" ") };
+}
+const sgn = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + f0(Math.abs(v));
+function renderCompare() {
+  cmpFillPick();
+  const on = !!S.cmp; $("#cmpStart").hidden = on; $("#cmpOut").hidden = !on; if (!on) return;
+  const { B, A } = cmpSides();
+  $("#cmpBName").textContent = B.label; $("#cmpAName").textContent = A.label;
+  const diff = cmpConfigDiff(B, A), warns = cmpComparable(B, A), rows = cmpRows(B, A), patch = cmpPatchCheck(B, A), v = cmpVerdict(B, A, diff, warns, rows);
+  S.cmp.view = { B, A, diff, warns, rows, patch, v };
+  $("#cmpVerdict").className = "cmpverdict " + v.cls; $("#cmpVerdict").innerHTML = `<b>${esc(v.title)}</b>${esc(v.text)}`;
+  $("#cmpWarn").innerHTML = warns.map(w => `<div class="cmpwarn">${w}</div>`).join("");
+  $("#cmpPatch").innerHTML = patch.length ? `<p class="sub" style="margin-top:0">The before flight's suggested patch: ${patch.every(p => p.ok) ? "<span class=ptick>applied</span>" : patch.some(p => p.ok) ? "partly applied" : "<span class=pcross>not applied</span>"}</p><ul class="plist">${patch.map(p => `<li><span class="${p.ok ? "ptick" : "pcross"}">${p.ok ? "✓" : "✗"}</span> <code>${esc(p.key)} = ${esc(p.want)}</code>${p.ok ? "" : ` <span class="note">(after: ${esc(String(p.got))})</span>`}</li>`).join("")}</ul>` : `<p class="sub" style="margin-top:0">The before flight had no suggested patch.</p>`;
+  $("#cmpCfg").innerHTML = diff.length ? `<thead><tr><th>Setting</th><th class=n>Before</th><th class=n>After</th></tr></thead><tbody>${diff.slice(0, 40).map(([k, b, a]) => `<tr><td><code>${esc(k)}</code></td><td class=n>${esc(b)}</td><td class=n>${esc(a)}</td></tr>`).join("")}${diff.length > 40 ? `<tr><td colspan=3 class=note>…and ${diff.length - 40} more</td></tr>` : ""}</tbody>` : `<tbody><tr><td class=note>No settings changed between these two logs.</td></tr></tbody>`;
+  $("#cmpMetrics").innerHTML = `<thead><tr><th>Measure</th><th class=n>Before</th><th class=n>After</th><th class=n>Change</th></tr></thead><tbody>${rows.map(r => { if (r.b == null && r.a == null) return ""; const dv = r.a != null && r.b != null ? r.a - r.b : null; const tol = Math.max(Math.abs(r.b || 0) * 0.05, r.label.includes("dB") ? 1 : 0.5); const good = dv != null && Math.abs(dv) > tol && (r.better === "up" ? dv > 0 : dv < 0), bad = dv != null && Math.abs(dv) > tol && !good; return `<tr><td>${esc(r.label)}</td><td class=n>${r.b == null ? "–" : r.fmt(r.b)}</td><td class=n>${r.a == null ? "–" : r.fmt(r.a)}</td><td class="n ${good ? "up" : bad ? "down" : ""}">${dv == null ? "–" : (good ? "▲ " : bad ? "▼ " : "") + (dv > 0 ? "+" : "") + (Math.abs(dv) < 10 ? dv.toFixed(1) : dv.toFixed(0))}</td></tr>`; }).join("")}</tbody>`;
+  $("#cmpSteps").innerHTML = [0, 1, 2].map(a => `<div><h3 style="color:var(${AXK[a]})">${AXN[a]}</h3><div class="fig s" id="cmps${a}"><canvas></canvas><div class="tip"></div></div></div>`).join("");
+}
+function drawCmpStep(fig, a, P = 1) {
+  const { g, W, H } = setupCanvas(fig); const { B, A } = S.cmp.view; const sb = B.an.step[a], sa = A.an.step[a];
+  if (!sb && !sa) { g.fillStyle = col("--mute"); g.font = "14px Inter, sans-serif"; g.fillText("Not enough stick input on this axis", 20, 30); return; }
+  const box = { x: 44, y: 12, w: W - 58, h: H - 52 };
+  let ymax = 1.3; for (const s2 of [sb, sa]) if (s2) for (const v of s2.y) ymax = Math.max(ymax, v); ymax = Math.min(2.2, Math.ceil(ymax * 10) / 10 + 0.1);
+  const { X, Y } = axes(g, box, [0, 300], [0, ymax], { xf: v => v + "", xl: W > 400 ? "ms after stick move" : "", yf: v => v.toFixed(1) });
+  g.fillStyle = col("--zone"); g.fillRect(box.x, Y(1.05), box.w, Y(0.95) - Y(1.05));
+  const c = col(AXK[a]);
+  const end = s2 => { const n = s2.t.findIndex(t => t > 300 * P); return Math.max(2, n < 0 ? s2.t.length : n); };
+  if (sb) { g.globalAlpha = .75; plotLine(g, X, Y, sb.t, sb.y, c, 1.8, [6, 5], 0, end(sb)); g.globalAlpha = 1; }
+  if (sa) { g.shadowColor = c; g.shadowBlur = 12; plotLine(g, X, Y, sa.t, sa.y, c, 2.6, null, 0, end(sa)); g.shadowBlur = 0; }
+  hover(fig, mx => { const t = (mx - box.x) / box.w * 300; if (t < 0 || t > 300) return null; const at = (s2, fs) => s2 ? s2.y[Math.min(Math.round(t / 1000 * fs), s2.y.length - 1)].toFixed(2) : "–"; return `${f0(t)} ms · before ${at(sb, B.an.fs)} · after ${at(sa, A.an.fs)}`; });
+}
+$("#cmpCopy").onclick = async () => {
+  if (!S.cmp || !S.cmp.view) return; const { B, A, diff, warns, rows, patch, v } = S.cmp.view;
+  const L = [`**Before & after: ${v.title}** (PitBox Tune Lab)`, "", `Before: ${B.label}`, `After: ${A.label}`, ""];
+  if (patch.length) L.push("Suggested change from the before flight:", ...patch.map(p => `${p.ok ? "✓" : "✗"} set ${p.key} = ${p.want}`), "");
+  if (diff.length) L.push("Settings changed:", ...diff.slice(0, 15).map(([k, b, a]) => `- ${k}: ${b} → ${a}`), "");
+  L.push("| Measure | Before | After |", "|---|---|---|", ...rows.filter(r => r.b != null || r.a != null).map(r => `| ${r.label} | ${r.b == null ? "–" : r.fmt(r.b)} | ${r.a == null ? "–" : r.fmt(r.a)} |`));
+  if (warns.length) L.push("", "Caveats: " + warns.map(w => w.replace(/<[^>]+>/g, "")).join(" "));
+  L.push("", "https://sonnysrage.github.io/pitbox-tune-lab/");
+  try { await navigator.clipboard.writeText(L.join("\n")); $("#cmpCopy").textContent = "Copied"; setTimeout(() => $("#cmpCopy").textContent = "Copy summary", 1500); } catch (e) { $("#cmpCopy").textContent = "Couldn't copy"; }
+};
 
 // ---------- Pinning ----------
 $("#pinBtn").onclick = () => { const { an, fl } = S; S.pinned = { label: `${fl.craft || S.name} (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`, step: an.step.map(s => s ? { t: s.t, y: Array.from(s.y), metrics: s.metrics } : null) }; try { localStorage.setItem("tunelab.pinned", JSON.stringify(S.pinned)); } catch (e) {} renderAll(); };
