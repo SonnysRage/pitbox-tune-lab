@@ -554,6 +554,7 @@ details summary{cursor:pointer;color:var(--roll)}
     <button class="btn pri" id="wrConnect">Connect</button>
     <button class="btn" id="wrAlt" hidden>Not in the list? Try USB mode</button>
     <button class="btn pri" id="wrGo" hidden>Write &amp; save</button>
+    <button class="btn" id="wrUndo" hidden>Undo last send</button>
     <button class="btn" id="wrBackup" hidden>Save backup again</button>
     <button class="btn" id="wrClose">Cancel</button>
   </div>
@@ -2514,16 +2515,31 @@ const normV = v => String(v ?? "").trim().toUpperCase();
 function wrState(st) { // idle | ready | busy | done
   W.busy = st === "busy";
   $("#wrConnect").hidden = st !== "idle"; $("#wrAlt").hidden = st !== "idle" || FCUSB.isAndroid || !FCUSB.hasUSB || !FCUSB.hasSerial;
-  $("#wrGo").hidden = st !== "ready"; $("#wrBackup").hidden = !W.backup || st === "busy";
+  $("#wrGo").hidden = st !== "ready"; if (st === "busy" || st === "done") $("#wrUndo").hidden = true; $("#wrBackup").hidden = !W.backup || st === "busy";
   $("#wrBackup").textContent = window.Capacitor ? "Copy backup" : "Save backup again";
   $("#wrClose").textContent = st === "done" ? "Close" : "Cancel"; $("#wrClose").disabled = st === "busy";
 }
-function wrReset() { Object.assign(W, { conn: null, cli: null, info: null, backup: "", plan: null, ending: false, done: false, nameWarn: false, stale: false }); $("#wrInfo").hidden = true; $("#wrWarn").innerHTML = ""; $("#wrTab").hidden = true; $("#wrStatus").textContent = ""; $("#wrIntro").hidden = false; wrState("idle"); }
+function wrReset() { Object.assign(W, { conn: null, cli: null, info: null, backup: "", plan: null, ending: false, done: false, nameWarn: false, stale: false, mode: "send", snap: [] }); $("#wrTitle").textContent = "Send the patch to your quad"; $("#wrUndo").hidden = true; $("#wrInfo").hidden = true; $("#wrWarn").innerHTML = ""; $("#wrTab").hidden = true; $("#wrStatus").textContent = ""; $("#wrIntro").hidden = false; wrState("idle"); }
 async function wrEnd(how) { // leave the CLI: "exit" restarts without saving, "save" writes and restarts
   W.ending = true;
   if (W.cli) { try { await (how === "save" ? W.cli.save() : W.cli.exit()); } catch (e) {} }
   else if (W.conn) { try { await W.conn.client.close(); } catch (e) {} }
   W.cli = null; W.conn = null;
+}
+const undoKey = n => "tunelab.undo." + (n || "quad").trim();
+function wrUndoRec(n) { try { return JSON.parse(localStorage.getItem(undoKey(n)) || "null"); } catch (e) { return null; } }
+function wrShowUndo() { const u = W.info && wrUndoRec(W.info.name); $("#wrUndo").hidden = !(u && W.cli && W.mode !== "undo"); if (u) $("#wrUndo").textContent = `Undo last send (${new Date(u.when).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})`; }
+async function wrBuildPlan(lines, mode) {
+  const rows = [];
+  for (const l of lines) {
+    const st = wrSet(l);
+    if (!st) { rows.push({ l, cmd: true }); continue; }
+    const now = await W.cli.get(st.key);
+    rows.push({ l, key: st.key, val: st.val, now, bad: now == null, same: now != null && normV(now) === normV(st.val) });
+  }
+  $("#wrTab").innerHTML = `<thead><tr><th>Setting</th><th class=n>On the quad now</th><th class=n>${mode === "undo" ? "Put back to" : "New value"}</th></tr></thead><tbody>${rows.map(r => r.cmd ? `<tr><td><code>${esc(r.l)}</code></td><td class=n>–</td><td class=n>${/simplified_tuning\s+apply/i.test(r.l) ? "work out PIDs from the sliders" : "run"}</td></tr>` : `<tr><td><code>${esc(r.key)}</code></td><td class="n ${r.same ? "same" : ""}">${r.bad ? '<span class="bad">✗ not found</span>' : esc(r.now)}</td><td class="n ${r.same ? "same" : "ok"}">${esc(r.val)}${r.same ? " (already set)" : ""}</td></tr>`).join("")}</tbody>`;
+  $("#wrTab").hidden = !rows.length;
+  return rows;
 }
 function wrBackupName() { const d = new Date(), z = n => String(n).padStart(2, "0"); return `BTFL_${((W.info && W.info.name) || S.wr.craft || "quad").replace(/[^\w-]+/g, "_")}_backup_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.txt`; }
 function wrSaveBackup() {
@@ -2533,7 +2549,7 @@ function wrSaveBackup() {
   return `saved to your downloads as ${name}`;
 }
 $("#sendCli").onclick = async () => {
-  if (!S.wr || !S.wr.lines.length) return;
+  if (!S.wr) return;
   if (U.conn) await usbDisconnect();
   wrReset();
   if (!FCUSB.supported()) { $("#wrStatus").textContent = "Sending to the quad needs Chrome or Edge (or the Android app). Copy the patch and paste it into Betaflight's CLI tab instead."; $("#wrConnect").hidden = true; }
@@ -2541,6 +2557,18 @@ $("#sendCli").onclick = async () => {
 };
 $("#wrConnect").onclick = () => wrConnect();
 $("#wrAlt").onclick = () => wrConnect("usb");
+$("#wrUndo").onclick = async () => {
+  const u = W.info && wrUndoRec(W.info.name); if (!u || !W.cli) return;
+  wrState("busy"); W.mode = "undo"; W.stale = false; W.nameWarn = false; $("#wrWarn").innerHTML = "";
+  try {
+    $("#wrStatus").textContent = "Reading the current values…";
+    W.plan = await wrBuildPlan(u.lines, "undo");
+    $("#wrTitle").textContent = "Undo the last send";
+    if (!W.plan.some(r => !r.cmd && !r.bad && !r.same)) { $("#wrStatus").textContent = "The quad already has the settings from before the last send. Nothing to undo."; try { localStorage.removeItem(undoKey(W.info.name)); } catch (e) {} wrState("idle"); $("#wrConnect").hidden = true; $("#wrAlt").hidden = true; return; }
+    $("#wrStatus").textContent = "These are the values from before the last send. Press Write & save to put them back.";
+    wrState("ready"); $("#wrUndo").hidden = true;
+  } catch (e) { await wrEnd("exit"); W.ending = false; $("#wrStatus").textContent = usbErr(e) + " The quad has restarted without saving, so nothing changed."; wrState("idle"); }
+};
 $("#wrBackup").onclick = () => { const r = wrSaveBackup(); if (!window.Capacitor) $("#wrStatus").textContent = "Backup " + r + "."; };
 $("#wrClose").onclick = async () => { if (W.busy) return; if (!W.done && (W.cli || W.conn)) { $("#wrStatus").textContent = "Leaving without saving…"; await wrEnd("exit"); } $("#wrDlg").close(); };
 $("#wrDlg").addEventListener("cancel", e => { e.preventDefault(); $("#wrClose").click(); });
@@ -2566,35 +2594,26 @@ async function wrConnect(mode) {
     W.backup = `# Backup made by PitBox Tune Lab before sending a patch, ${new Date().toLocaleString()}\n# To put it back: in Betaflight's CLI type  defaults nosave  then paste this whole file, then type  save\n\n` + W.backup + "\n";
     const where = wrSaveBackup();
     $("#wrStatus").textContent = "Reading the current values…";
-    const rows = [];
-    for (const l of S.wr.lines) {
-      const st = wrSet(l);
-      if (!st) { rows.push({ l, cmd: true }); continue; }
-      const now = await W.cli.get(st.key);
-      rows.push({ l, key: st.key, val: st.val, now, bad: now == null, same: now != null && normV(now) === normV(st.val) });
+    // remember the tune as it is now, so this send can be undone later
+    W.snap = []; const drift = [];
+    for (const [ai, ax] of ["roll", "pitch", "yaw"].entries()) for (const k of ["p", "i", "d", "f", "d_max"]) {
+      const now = await W.cli.get(`${k}_${ax}`); if (now == null) continue;
+      W.snap.push(`set ${k}_${ax} = ${now}`);
+      const want = S.wr.pids[ai] && S.wr.pids[ai][k.toUpperCase()];
+      if (["p", "i", "d"].includes(k) && want != null && Math.abs(+now - want) > 0.5) drift.push(`${ax} ${k.toUpperCase()} ${want} → ${now}`);
     }
-    W.plan = rows;
-    // was this patch made for the tune that's on the quad now?
-    $("#wrStatus").textContent = "Checking the quad still has the tune from this log…";
-    const drift = [];
-    for (const [ai, ax] of ["roll", "pitch", "yaw"].entries()) for (const k of ["P", "I", "D"]) {
-      const want = S.wr.pids[ai] && S.wr.pids[ai][k]; if (want == null) continue;
-      const now = await W.cli.get(`${k.toLowerCase()}_${ax}`);
-      if (now != null && Math.abs(+now - want) > 0.5) drift.push(`${ax} ${k} ${want} → ${now}`);
-    }
-    W.stale = drift.length > 0;
+    W.stale = drift.length > 0 && S.wr.lines.length > 0;
     if (W.stale) warns.unshift(`<b>The tune on the quad has changed since this log was flown</b> (${esc(drift.slice(0, 6).join(", "))}${drift.length > 6 ? "…" : ""}). This patch was worked out for the old tune, so it could undo or clash with your newer changes. Fly a pack on the current tune and analyse that log instead.`);
+    const rows = W.plan = await wrBuildPlan(S.wr.lines);
     const sets = rows.filter(r => !r.cmd), todo = sets.filter(r => !r.bad && !r.same);
     if (rows.some(r => r.bad)) warns.push("This firmware doesn't have the settings marked ✗, so they'll be skipped.");
-    $("#wrTab").innerHTML = `<thead><tr><th>Setting</th><th class=n>On the quad now</th><th class=n>New value</th></tr></thead><tbody>${rows.map(r => r.cmd ? `<tr><td><code>${esc(r.l)}</code></td><td class=n>–</td><td class=n>${/simplified_tuning\s+apply/i.test(r.l) ? "work out PIDs from the sliders" : "run"}</td></tr>` : `<tr><td><code>${esc(r.key)}</code></td><td class="n ${r.same ? "same" : ""}">${r.bad ? '<span class="bad">✗ not found</span>' : esc(r.now)}</td><td class="n ${r.same ? "same" : "ok"}">${esc(r.val)}${r.same ? " (already set)" : ""}</td></tr>`).join("")}</tbody>`;
-    $("#wrTab").hidden = false;
     $("#wrWarn").innerHTML = warns.map(w => `<div class="wrwarn">⚠ ${w}</div>`).join("");
-    if (sets.length && !todo.length) {
-      $("#wrStatus").textContent = `Backup ${where}. Everything in this patch is already on the quad, so there's nothing to write. Press Cancel to restart the quad without changes.`;
-      wrState("idle"); $("#wrConnect").hidden = true; $("#wrAlt").hidden = true; $("#wrBackup").hidden = false; return;
+    if (!rows.length || (sets.length && !todo.length)) {
+      $("#wrStatus").textContent = `Backup ${where}. ${rows.length ? "Everything in this patch is already on the quad, so there's nothing to write." : "This log has nothing to send."} ${wrUndoRec(i.name) ? "You can undo the last send, or press Cancel" : "Press Cancel"} to restart the quad without changes.`;
+      wrState("idle"); $("#wrConnect").hidden = true; $("#wrAlt").hidden = true; $("#wrBackup").hidden = false; wrShowUndo(); return;
     }
     $("#wrStatus").textContent = `Backup ${where}. Check the changes, then press Write & save.`;
-    wrState("ready");
+    wrState("ready"); wrShowUndo();
   } catch (e) {
     const wasCli = !!W.cli; await wrEnd("exit");
     $("#wrStatus").textContent = usbErr(e) + (wasCli ? " The quad has restarted without saving, so nothing changed." : "");
@@ -2624,9 +2643,20 @@ $("#wrGo").onclick = async () => {
     $("#wrStatus").textContent = "The quad has restarted without saving, so its settings haven't changed. You can still copy the patch into Betaflight's CLI tab by hand.";
     wrState("idle"); return;
   }
+  try {
+    if (W.mode === "undo") localStorage.removeItem(undoKey(W.info.name));
+    else {
+      const changed = W.plan.filter(r => !r.cmd && !r.bad && !r.same);
+      const back = changed.map(r => `set ${r.key} = ${r.now}`);
+      if (W.plan.some(r => r.cmd)) for (const l of W.snap) if (!back.some(b => b.split(" = ")[0] === l.split(" = ")[0])) back.push(l);
+      localStorage.setItem(undoKey(W.info.name), JSON.stringify({ when: Date.now(), lines: back }));
+    }
+  } catch (e) {}
   $("#wrStatus").textContent = "Saving…"; W.done = true;
   await wrEnd("save");
-  $("#wrStatus").textContent = "Saved. The quad is restarting with the new settings. Props on, fly one gentle pack, then land and feel the motors. If they're too hot to hold, put the backup back (how to do it is at the top of the backup file). Then compare the two logs in Before & after.";
+  if (W.mode === "undo") { $("#wrStatus").textContent = "Put back. The quad is restarting with the settings it had before the last send."; wrState("done"); $("#sendCli").hidden = !S.wr.lines.length; $("#sendCli").textContent = "Send to quad"; return; }
+  $("#sendCli").hidden = false;
+  $("#wrStatus").textContent = "Saved. The quad is restarting with the new settings. Props on, fly one gentle pack, then land and feel the motors. If they're too hot to hold, press Send to quad again and choose Undo last send. Then compare the two logs in Before & after.";
   wrState("done");
 };
 
@@ -2833,7 +2863,9 @@ function renderAll() {
   else lines.push("save");
   typeCli(lines.join("\n"));
   S.wr = { lines: [...adv.cli, ...adv.logCli].map(l => l.trim()).filter(l => l && !l.startsWith("#")), craft: fl.craft || "", fw: fl.fw.str || "", pids: (fl.cfg && fl.cfg.pids) || [] };
-  $("#sendCli").hidden = !(S.wr.lines.length && (FCUSB.supported() || window.Capacitor));
+  const hasUndo = !!wrUndoRec(S.wr.craft);
+  $("#sendCli").hidden = !((S.wr.lines.length || hasUndo) && (FCUSB.supported() || window.Capacitor));
+  $("#sendCli").textContent = S.wr.lines.length ? "Send to quad" : "Undo last send";
   $("#cliNote").textContent = adv.cli.length ? (adv.pidMode === "sliders" ? "Simplified tuning is on, so changes go through the sliders. Paste into the CLI tab, then fly one pack before changing anything else." : "Paste into the CLI tab of Betaflight Configurator, then fly one pack before changing anything else.") : "Your tune doesn't need changes from this flight.";
   // pid table
   const t = adv.pidTable; const showF = t.some(r => r.cur.F != null);
