@@ -140,6 +140,7 @@ const AN = (() => {
       dynNotch: { min: num("dyn_notch_min_hz"), max: num("dyn_notch_max_hz"), count: num("dyn_notch_count"), q: num("dyn_notch_q") },
       dynIdle: num("dyn_idle_min_rpm"), tpaRate: num("tpa_rate"), tpaBreakpoint: num("tpa_breakpoint"),
       itermRelaxCutoff: num("iterm_relax_cutoff"), dmaxGain: num("d_max_gain"), antiGravity: num("anti_gravity_gain"), rpmWeights: arr("rpm_filter_weights"), debugMode: num("debug_mode"), thrustLinear: num("thrust_linear"),
+      lpf: { g1: num("gyro_lpf1_static_hz"), g1dyn: arr("gyro_lpf1_dyn_hz"), g2: num("gyro_lpf2_static_hz"), d1: num("dterm_lpf1_static_hz"), d1dyn: arr("dterm_lpf1_dyn_hz"), d2: num("dterm_lpf2_static_hz") },
       gyroLpf: num("gyro_lpf1_static_hz") ?? num("gyro_lowpass_hz"), dtermLpf: num("dterm_lpf1_static_hz") ?? num("dterm_lowpass_hz"),
       looptime: num("looptime"), pidDenom: num("pid_process_denom") || 1, motorPoles: poles,
       ratesType: num("rates_type"), rates: arr("rates"), rcRates: arr("rc_rates"), rcExpo: arr("rc_expo"),

@@ -755,6 +755,8 @@ $("#usbMsc").onclick = async () => {
 // ---------- Send the CLI patch to the quad (Betaflight CLI over USB) ----------
 const W = { conn: null, cli: null, info: null, backup: "", plan: null, busy: false, ending: false, done: false, nameWarn: false };
 const wrSet = l => { const m = l.match(/^set\s+(\S+)\s*=\s*(.*)$/i); return m ? { key: m[1], val: m[2].trim() } : null; };
+// "# WARNING: ..." comments in a patch never reach the quad, so show them in the dialog instead
+function warnNotes(lines) { const w = lines.filter(l => /^# WARNING:/.test(l)).map(l => l.replace(/^# WARNING:\s*/, "")); return w.length ? [w.join(" ")] : []; }
 const normV = v => String(v ?? "").trim().toUpperCase();
 function wrState(st) { // idle | ready | busy | done
   W.busy = st === "busy";
@@ -766,11 +768,13 @@ function wrState(st) { // idle | ready | busy | done
 function wrReset() { Object.assign(W, { conn: null, cli: null, info: null, backup: "", plan: null, ending: false, done: false, nameWarn: false, stale: false, mode: "send", snap: [] }); $("#wrTitle").textContent = "Send the patch to your quad"; $("#wrUndo").hidden = true; $("#wrInfo").hidden = true; $("#wrWarn").innerHTML = ""; $("#wrTab").hidden = true; $("#wrStatus").textContent = ""; $("#wrIntro").hidden = false; wrState("idle"); }
 async function wrEnd(how) { // leave the CLI: "exit" restarts without saving, "save" writes and restarts
   W.ending = true;
-  if (W.cli) { try { await (how === "save" ? W.cli.save() : W.cli.exit()); } catch (e) {} }
+  let res = "unknown";
+  if (W.cli) { try { res = await (how === "save" ? W.cli.save() : W.cli.exit()); } catch (e) {} }
   else if (W.conn) { try { await W.conn.client.close(); } catch (e) {} }
-  W.cli = null; W.conn = null;
+  W.cli = null; W.conn = null; return res;
 }
-const undoKey = n => "tunelab.undo." + (n || "quad").trim();
+// unnamed quads are told apart by their board, so one can't be given another's old values
+const undoKey = n => "tunelab.undo." + ((n || "").trim() || "unnamed " + ((W.info && W.info.board) || "quad"));
 function wrUndoRec(n) { try { return JSON.parse(localStorage.getItem(undoKey(n)) || "null"); } catch (e) { return null; } }
 function wrShowUndo() { const u = W.info && wrUndoRec(W.info.name); $("#wrUndo").hidden = !(u && W.cli && W.mode !== "undo"); if (u) $("#wrUndo").textContent = `Undo last send (${new Date(u.when).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})`; }
 async function wrBuildPlan(lines, mode) {
@@ -809,6 +813,8 @@ $("#wrUndo").onclick = async () => {
     W.plan = await wrBuildPlan(u.lines, "undo");
     $("#wrTitle").textContent = "Undo the last send";
     if (!W.plan.some(r => !r.cmd && !r.bad && !r.same)) { $("#wrStatus").textContent = "The quad already has the settings from before the last send. Nothing to undo."; try { localStorage.removeItem(undoKey(W.info.name)); } catch (e) {} wrState("idle"); $("#wrConnect").hidden = true; $("#wrAlt").hidden = true; return; }
+    const moved = W.plan.filter(r => r.key && !r.bad && !r.same && u.after && u.after[r.key] != null && normV(u.after[r.key]) !== normV(r.now));
+    if (moved.length) $("#wrWarn").innerHTML = `<div class="wrwarn">⚠ These have been changed again since the last send: <b>${esc(moved.map(r => r.key).join(", "))}</b>. Undo goes back to the values from before that send, so you'd lose the newer change too.</div>`;
     $("#wrStatus").textContent = "These are the values from before the last send. Press Write & save to put them back.";
     wrState("ready"); $("#wrUndo").hidden = true;
   } catch (e) { await wrEnd("exit"); W.ending = false; $("#wrStatus").textContent = usbErr(e) + " The quad has restarted without saving, so nothing changed."; wrState("idle"); }
@@ -840,12 +846,18 @@ async function wrConnect(mode) {
     $("#wrStatus").textContent = "Reading the current values…";
     // remember the tune as it is now, so this send can be undone later
     W.snap = []; const drift = [];
-    for (const [ai, ax] of ["roll", "pitch", "yaw"].entries()) for (const k of ["p", "i", "d", "f", "d_max"]) {
+    const applies = S.wr.lines.some(l => /simplified_tuning\s+apply/i.test(l));
+    const old45 = /^4\./.test(i.version); // 4.x calls the lower D "d_min", newer firmware calls the upper one "d_max"
+    for (const [ai, ax] of ["roll", "pitch", "yaw"].entries()) for (const k of ["p", "i", "d", "f", old45 ? "d_min" : "d_max"]) {
       const now = await W.cli.get(`${k}_${ax}`); if (now == null) continue;
       W.snap.push(`set ${k}_${ax} = ${now}`);
       const want = S.wr.pids[ai] && S.wr.pids[ai][k.toUpperCase()];
       if (["p", "i", "d"].includes(k) && want != null && Math.abs(+now - want) > 0.5) drift.push(`${ax} ${k.toUpperCase()} ${want} → ${now}`);
     }
+    // "apply" also recalculates the filters, so undo needs those too
+    if (applies) for (const k of ["gyro_lpf1_static_hz", "gyro_lpf1_dyn_min_hz", "gyro_lpf1_dyn_max_hz", "gyro_lpf2_static_hz", "dterm_lpf1_static_hz", "dterm_lpf1_dyn_min_hz", "dterm_lpf1_dyn_max_hz", "dterm_lpf2_static_hz"]) { const now = await W.cli.get(k); if (now != null) W.snap.push(`set ${k} = ${now}`); }
+    if (applies) warns.push("<b>simplified_tuning apply</b> recalculates every PID profile on the quad, not just the one you fly. If you keep a hand-tuned second profile, check it afterwards. Undo only restores the profile you're on now; the backup has them all.");
+    for (const n of S.wr.notes) warns.push(esc(n));
     W.stale = drift.length > 0 && S.wr.lines.length > 0;
     if (W.stale) warns.unshift(`<b>The tune on the quad has changed since this log was flown</b> (${esc(drift.slice(0, 6).join(", "))}${drift.length > 6 ? "…" : ""}). This patch was worked out for the old tune, so it could undo or clash with your newer changes. Fly a pack on the current tune and analyse that log instead.`);
     const rows = W.plan = await wrBuildPlan(S.wr.lines);
@@ -868,7 +880,7 @@ $("#wrGo").onclick = async () => {
   if (!W.cli || !W.plan) return;
   if (W.stale && !confirm("The quad's tune has changed since this log was flown, so this patch was made for the old tune. Write it anyway?")) return;
   if (W.nameWarn && !confirm(`The quad's name doesn't match the log (${S.wr.craft} vs ${W.info.name}). Write this patch to it anyway?`)) return;
-  wrState("busy"); const errs = [];
+  wrState("busy"); const errs = []; let undoRec = null;
   try {
     for (const r of W.plan) {
       if (r.bad || r.same) continue;
@@ -888,16 +900,26 @@ $("#wrGo").onclick = async () => {
     wrState("idle"); return;
   }
   try {
-    if (W.mode === "undo") localStorage.removeItem(undoKey(W.info.name));
-    else {
+    if (W.mode !== "undo") {
       const changed = W.plan.filter(r => !r.cmd && !r.bad && !r.same);
       const back = changed.map(r => `set ${r.key} = ${r.now}`);
       if (W.plan.some(r => r.cmd)) for (const l of W.snap) if (!back.some(b => b.split(" = ")[0] === l.split(" = ")[0])) back.push(l);
-      localStorage.setItem(undoKey(W.info.name), JSON.stringify({ when: Date.now(), lines: back }));
+      undoRec = JSON.stringify({ when: Date.now(), lines: back, after: Object.fromEntries(changed.map(r => [r.key, r.val])) });
     }
   } catch (e) {}
   $("#wrStatus").textContent = "Saving…"; W.done = true;
-  await wrEnd("save");
+  const saved = await wrEnd("save"), uk = undoKey(W.info.name);
+  if (saved === "failed") {
+    $("#wrWarn").innerHTML = `<div class="wrwarn">⚠ The flight controller didn't save the change.</div>`;
+    $("#wrStatus").textContent = "Unplug the quad and plug it back in: it should start with its old settings. Then try again, or paste the patch into Betaflight's CLI tab.";
+    wrState("done"); return;
+  }
+  try { if (W.mode === "undo") { if (saved === "saved") localStorage.removeItem(uk); } else if (undoRec) localStorage.setItem(uk, undoRec); } catch (e) {}
+  if (saved !== "saved") {
+    $("#wrWarn").innerHTML = `<div class="wrwarn">⚠ The quad disconnected before it confirmed the save.</div>`;
+    $("#wrStatus").textContent = "It has probably saved, but check before you fly: connect again with Send to quad and the table will show what's on the quad now.";
+    $("#sendCli").hidden = false; wrState("done"); return;
+  }
   if (W.mode === "undo") { $("#wrStatus").textContent = "Put back. The quad is restarting with the settings it had before the last send."; wrState("done"); $("#sendCli").hidden = !S.wr.lines.length; $("#sendCli").textContent = "Send to quad"; return; }
   $("#sendCli").hidden = false;
   $("#wrStatus").textContent = "Saved. The quad is restarting with the new settings. Props on, fly one gentle pack, then land and feel the motors. If they're too hot to hold, press Send to quad again and choose Undo last send. Then compare the two logs in Before & after.";
@@ -1106,7 +1128,7 @@ function renderAll() {
   if (!adv.cli.length && !adv.logCli.length) lines.push(`<span class="c"># Nothing to change from this flight</span>`);
   else lines.push("save");
   typeCli(lines.join("\n"));
-  S.wr = { lines: [...adv.cli, ...adv.logCli].map(l => l.trim()).filter(l => l && !l.startsWith("#")), craft: fl.craft || "", fw: fl.fw.str || "", pids: (fl.cfg && fl.cfg.pids) || [] };
+  S.wr = { lines: [...adv.cli, ...adv.logCli].map(l => l.trim()).filter(l => l && !l.startsWith("#")), notes: warnNotes([...adv.cli, ...adv.logCli]), craft: fl.craft || "", fw: fl.fw.str || "", pids: (fl.cfg && fl.cfg.pids) || [] };
   const hasUndo = !!wrUndoRec(S.wr.craft);
   $("#sendCli").hidden = !((S.wr.lines.length || hasUndo) && (FCUSB.supported() || window.Capacitor));
   $("#sendCli").textContent = S.wr.lines.length ? "Send to quad" : "Undo last send";

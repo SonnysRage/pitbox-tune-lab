@@ -265,8 +265,14 @@ const FCUSB = (() => {
       const m = out.match(new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*=\\s*(.*)$", "m"));
       return m ? m[1].trim() : null;
     }
-    async function finish(cmd) { try { await transport.write(enc.encode(cmd + "\n")); } catch (e) {} await new Promise(r => setTimeout(r, 1500)); try { await transport.close(); } catch (e) {} }
-    return { enter, run, get, isError, save: () => finish("save"), exit: () => finish("exit"), close: () => transport.close() };
+    async function finish(cmd) { buf = ""; let sent = true; try { await transport.write(enc.encode(cmd + "\n")); } catch (e) { sent = false; } await new Promise(r => setTimeout(r, 1500)); const out = buf; try { await transport.close(); } catch (e) {} return { sent, out }; }
+    // "saved" only when the flight controller says so: Betaflight prints "# saving" after writing its flash. It can also refuse and stay in the CLI.
+    async function save() {
+      const { sent, out } = await finish("save");
+      if (/^#?\s*saving/im.test(out)) return "saved";
+      return !sent || isError(out) || /PLEASE FIX/i.test(out) ? "failed" : "unknown";
+    }
+    return { enter, run, get, isError, save, exit: () => finish("exit"), close: () => transport.close() };
   }
 
   async function connect(mode) { const t = await openTransport(mode); try { return { client: Client(t), transport: t }; } catch (e) { await t.close(); throw e; } }

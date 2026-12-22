@@ -132,7 +132,7 @@ No need for Betaflight Configurator to get your logs off. Tap **Read quad**, plu
 
 <img src="docs/images/usb.jpg" alt="Downloading logs from a flight controller over USB" width="480">
 
-**Send to quad** works the other way. Press it next to the CLI patch and Tune Lab saves a `diff all` backup, shows each setting as it is now and what it will become, and skips anything already set. When you press **Write & save** it sends each line, reads the values back to check them, and only then saves. If anything fails, or you cancel, the quad restarts without saving so nothing changes. It also warns you if the quad's name or firmware doesn't match the log, or if its PIDs have changed since the log was flown (so you don't apply a patch made for an older tune). **Undo last send** puts back the values from before the last write.
+**Send to quad** works the other way. Press it next to the CLI patch and Tune Lab saves a `diff all` backup, shows each setting as it is now and what it will become, and skips anything already set. When you press **Write & save** it sends each line, reads the values back to check them, and only then saves, and tells you if the flight controller didn't confirm it. If anything fails, or you cancel, the quad restarts without saving so nothing changes. It also warns you if the quad's name or firmware doesn't match the log, or if its PIDs have changed since the log was flown (so you don't apply a patch made for an older tune). **Undo last send** puts back the values from before the last write.
 
 - **Android:** Chrome or the installed web app, with a USB OTG adapter. The Android APK works too (it asks for USB permission the first time).
 - **Windows / Mac / Linux:** Chrome or Edge. Windows needs the flight controller's VCP driver, the same one Betaflight Configurator uses.
@@ -147,7 +147,7 @@ No need for Betaflight Configurator to get your logs off. Tap **Read quad**, plu
 ## How to use it
 
 1. **Set up logging (once).** In Betaflight, set the blackbox rate to **2 kHz** and log the **unfiltered gyro**.
-   - Betaflight 2025.12+: tick *Gyro (unfiltered)* on the Blackbox tab.
+   - Betaflight 2025.12+: tick *Gyro (unfiltered)* on the Blackbox tab, or type `set blackbox_disable_gyrounfilt = OFF` in the CLI.
    - Betaflight 4.3–4.5: `set debug_mode = GYRO_SCALED`.
 2. **Fly a 60–90 s pack** with snap rolls, flips, punch-outs and a few throttle chops.
 3. **Get the log off the quad:** tap **Read quad** in Tune Lab and plug it in by USB, or download it from Betaflight's Blackbox tab (*Save flash to file* or *Mass Storage mode*).
@@ -160,7 +160,8 @@ No log handy? Click **Try a sample flight** on the start screen.
 
 ## Supported firmware
 
-- **Betaflight 4.2 → 2025.12+** — full support, including simplified-tuning sliders and the 2025.12 D / D-max naming
+- **Betaflight 4.2 → 2026.6** — full support, including simplified-tuning sliders and the 2025.12 D / D-max naming
+- **Betaflight 2026.12** — setting names, slider maths and log format checked against the firmware source, not yet tested on a real log
 - **Betaflight 3.x** — decoded and analysed; setpoint is rebuilt from your rates
 - **EmuFlight / Rotorflight / INAV** — logs decode, but the tuning advice is written for Betaflight
 - Works on Windows, macOS, Linux, Android and iOS in any modern browser. The 3D replay needs WebGL.

@@ -31,7 +31,8 @@ const ADV = (() => {
     const dq = [];
     if (an.durationSec < 20) dq.push({ level: "warn", text: `Only ${f0(an.durationSec)} s of flight found — fly at least 60–90 s for reliable results.` });
     if (fl.fs < 900) dq.push({ level: "warn", text: `Log rate is ${f0(fl.fs)} Hz, so frequencies above ${f0(fl.fs / 2)} Hz are invisible. Log at 2 kHz for full noise analysis.`, cli: fw.ge43 ? ["set blackbox_sample_rate = 1/2"] : [] });
-    if (!fl.gyroUnfilt) dq.push({ level: "warn", text: fw.modern2025 ? "No unfiltered gyro in this log. Enable the 'Gyro (unfiltered)' field on the Blackbox tab so noise sources and filter delay can be measured." : "No unfiltered gyro in this log. Set debug mode to GYRO_SCALED so noise sources and filter delay can be measured.", cli: fw.modern2025 ? [] : ["set debug_mode = GYRO_SCALED"] });
+    const hasUnfiltField = fw.modern2025 || (fl.fw.major === 4 && fl.fw.minor >= 5); // 4.5 added the gyroUnfilt field; GYRO_SCALED is gone from 2025.12 on
+    if (!fl.gyroUnfilt) dq.push({ level: "warn", text: hasUnfiltField ? "No unfiltered gyro in this log. Turn on the 'Gyro (unfiltered)' field for Blackbox (the line is in the CLI box) so noise sources and filter delay can be measured." : "No unfiltered gyro in this log. Set debug mode to GYRO_SCALED so noise sources and filter delay can be measured.", cli: hasUnfiltField ? ["set blackbox_disable_gyrounfilt = OFF"] : ["set debug_mode = GYRO_SCALED"] });
     const stickMax = Math.max(an.stickActivity[0], an.stickActivity[1]);
     if (stickMax < 80) dq.push({ level: "warn", text: `Very little stick input (peak ~${f0(stickMax)}°/s). Step-response results need snap rolls, flips and sharp stick moves.` });
     if (fl.spSource !== "logged") dq.push({ level: "info", text: "Setpoint was reconstructed from rcCommand and rates (older firmware). Step response is still valid but slightly less precise." });
@@ -155,9 +156,8 @@ const ADV = (() => {
     const worstD = Math.max(noiseD[0] || 0, noiseD[1] || 0);
     const filterCli = [];
     const sl = cfg.sliders;
-    // Are the PID sliders actually applied? (P = 45/47 x master x PI [x pitch PI] in Betaflight 4.3+.)
-    // If not, "simplified_tuning apply" would also push every PID to what the sliders say, far beyond our change.
-    const slidersSync = (() => { if (!(cfg.simplified > 0 && sl.master != null && sl.pi != null)) return true; const m = sl.master / 100, pi = sl.pi / 100, pp = (sl.pitchPI ?? 100) / 100; const near = (x, e) => x != null && Math.abs(x - e) <= Math.max(1.5, e * 0.05); return near(cfg.pids[0].P, 45 * m * pi) && near(cfg.pids[1].P, 47 * m * pi * pp); })();
+    // Are the sliders actually applied? If not, "simplified_tuning apply" would also move everything else to what the sliders say.
+    const drift = sliderDrift(cfg, fw), slidersSync = !drift.length;
     const simpFilters = sl.gyroFilter === 1 && sl.gyroMult != null && slidersSync;
     const pk = an.peaks;
     const motorPeak = pk.slice(0, 2).some(p => p.type === "motor" && p.strongFrac > 0.4);
@@ -265,7 +265,7 @@ const ADV = (() => {
       }
       if (dmaxWant.length && (mult[0].D > 1.04 || mult[1].D > 1.04)) dmaxWant.length = 0; // one damping increase per pack
       if (dmaxWant.length) {
-        if (slidersOn && sl.dmax != null) extraCli.push(`set ${sl.dmaxKey} = ${clamp(r5(sl.dmax * 1.1), 0, 200)}`);
+        if (slidersOn && sl.dmax != null) extraCli.push(`set ${sl.dmaxKey} = ${step(sl.dmax, 1.1)}`);
         else if (cfg.dmaxGain != null && cfg.simplified === 0) extraCli.push(`set d_max_gain = ${clamp(cfg.dmaxGain + 5, 0, 100)}`);
       }
     }
@@ -296,15 +296,16 @@ const ADV = (() => {
     // ---------- Build CLI ----------
     const pidCli = buildPidCli(fl, mult, fw, conf, slidersSync);
     if (mm != null && slidersOn) {
-      const nv = clamp(r5(sl.master * mm), 10, 200);
+      const nv = Math.max(10, step(sl.master, mm));
       if (nv !== sl.master) { pidCli.lines.push(`set simplified_master_multiplier = ${nv}`); pidCli.needsApply = true; const r = nv / sl.master; for (const row of pidCli.table) for (const k of ["P", "I", "D", "F", "Dmin", "Dmax"]) if (row.next[k] != null) row.next[k] = Math.round(row.next[k] * r); }
     }
     if (extraCli.some(l => l.includes("simplified_"))) pidCli.needsApply = true;
 
     if (!slidersSync) {
-      const m = sl.master / 100, pi = sl.pi / 100, pp = (sl.pitchPI ?? 100) / 100, eP = [45 * m * pi, 47 * m * pi * pp];
-      const jump = Math.round((Math.max(eP[0] / cfg.pids[0].P, eP[1] / cfg.pids[1].P) - 1) * 100);
-      add({ severity: "high", area: "Safety", title: "Your PID sliders don't match your PIDs", detail: `The sliders say master ${sl.master}, PI ${sl.pi}${sl.pitchPI != null ? `, pitch PI ${sl.pitchPI}` : ""}, which would mean P about ${Math.round(eP[0])}/${Math.round(eP[1])} on roll/pitch, but the quad is flying P ${cfg.pids[0].P}/${cfg.pids[1].P}. The sliders were changed but never applied. Running "simplified_tuning apply" (or touching a slider in Configurator) would push every PID to what the sliders say, ${jump > 0 ? "about " + jump + "% higher on P and I, and more on D" : "a big change"}, not just the small step suggested here.`, actions: ["The patch sets the PIDs directly instead, so only the suggested change happens.", "Don't move the PID sliders in Configurator afterwards. Either set the sliders back to match what you fly, or turn them off (set simplified_pids_mode = OFF) if you tune by hand."] });
+      const jumps = drift.map(d => ({ ...d, pc: d.have ? Math.round((d.want / d.have - 1) * 100) : null })).sort((x, y) => Math.abs(y.pc ?? 999) - Math.abs(x.pc ?? 999));
+      const list = jumps.slice(0, 4).map(d => `${d.name} ${d.have} → ${d.want}${d.pc != null ? ` (${d.pc > 0 ? "+" : ""}${d.pc}%)` : ""}`).join(", ") + (jumps.length > 4 ? ` and ${jumps.length - 4} more` : "");
+      const pidDrift = drift.some(d => !/lowpass/.test(d.name));
+      add({ severity: "high", area: "Safety", title: pidDrift ? "Your PID sliders don't match your PIDs" : "Your filter sliders don't match your filters", detail: `The sliders are switched on, but the quad isn't flying what they say. Running "simplified_tuning apply" (or touching a slider in Configurator) would change: ${list}. That's on top of any step suggested here.`, actions: ["The patch leaves the sliders alone and sets values directly instead, so only the suggested change happens.", `Don't move the sliders in Configurator afterwards. Either set them back to match what you fly, or turn them off${pidDrift ? " (set simplified_pids_mode = OFF)" : ""} if you tune by hand.`] });
     }
 
     // ---------- Scores ----------
@@ -336,6 +337,32 @@ const ADV = (() => {
     };
   }
 
+  // What Betaflight 4.3+ would set if "simplified_tuning apply" ran now (config/simplified_tuning.c), against what the quad flew.
+  // Returns every P, I, D, FF and filter value that would jump, not just the one being tuned.
+  function sliderDrift(cfg, fw) {
+    const sl = cfg.sliders, out = []; if (!fw.ge43) return out;
+    const chk = (name, have, want, slack) => { if (have == null || !isFinite(want)) return; if (Math.abs(have - want) > Math.max(slack, want * 0.05)) out.push({ name, have, want: Math.round(want) }); };
+    if (cfg.simplified > 0 && sl.master != null && sl.pi != null) {
+      const g = v => (v ?? 100) / 100, m = g(sl.master), dG = g(sl.d), dm = g(sl.dmax);
+      const P = [45, 47, 45], I = [80, 84, 80], F = [120, 125, 120], Dlo = [30, 34, 0], Dhi = [40, 46, 0];
+      for (let a = 0; a <= Math.min(2, cfg.simplified); a++) {
+        const p = cfg.pids[a], pp = a === 1 ? g(sl.pitchPI) : 1, pd = a === 1 ? g(sl.pitchD) : 1, n = AX[a], lim = v => Math.min(250, v);
+        chk(`${n} P`, p.P, lim(P[a] * m * g(sl.pi) * pp), 1.5); chk(`${n} I`, p.I, lim(I[a] * m * g(sl.pi) * g(sl.i) * pp), 1.5);
+        if (p.F != null && sl.ff != null) chk(`${n} FF`, p.F, F[a] * m * pp * g(sl.ff), 2);
+        if (!Dlo[a] || sl.d == null) continue;
+        const lo = lim(Dlo[a] * m * dG * pd), hi = lim((Dlo[a] + (Dhi[a] - Dlo[a]) * dm) * m * dG * pd);
+        if (fw.modern2025) { chk(`${n} D`, p.D, lo, 1.5); chk(`${n} D max`, p.Dmax, hi, 1.5); } else if (p.Dmin != null) { chk(`${n} D min`, p.Dmin, lo, 1.5); chk(`${n} D`, p.D, hi, 1.5); }
+      }
+    }
+    const L = cfg.lpf || {}; // a filter that is switched off (0) stays off
+    const filt = (on, mult, pre, st, dyn, st2, d) => { if (on !== 1 || mult == null) return; const k = mult / 100; if (dyn && dyn[0]) { chk(`${pre} lowpass 1 min`, dyn[0], d[0] * k, 2); chk(`${pre} lowpass 1 max`, dyn[1], d[1] * k, 2); } if (st) chk(`${pre} lowpass 1`, st, d[0] * k, 2); if (st2) chk(`${pre} lowpass 2`, st2, d[2] * k, 2); };
+    filt(sl.gyroFilter, sl.gyroMult, "gyro", L.g1, L.g1dyn, L.g2, [250, 500, 500]);
+    filt(sl.dtermFilter, sl.dtermMult, "D-term", L.d1, L.d1dyn, L.d2, [75, 150, 150]);
+    return out;
+  }
+  // new slider value for "current x k": rounds to 5 like Configurator, but never lets rounding push past k
+  function step(cur, k) { const v = cur * k, n = r5(v); return clamp(k > 1 ? (n <= v + 1e-6 && n > cur ? n : Math.floor(v + 1e-6)) : (Math.abs(n / cur - k) <= 0.012 ? n : Math.round(v)), 0, 200); }
+
   function cap(s) { return s[0].toUpperCase() + s.slice(1); }
 
   function buildPidCli(fl, mult, fw, conf, slidersSync = true) {
@@ -352,22 +379,21 @@ const ADV = (() => {
       row.mult = m; table.push(row);
     }
     if (cfg.simplified > 0 && sl.master != null && slidersSync) {
-      // Express as slider changes
-      const rp = [0, 1];
-      const okAx = [0, 1].filter(a => conf[a] !== "low" && conf[a] !== "none");
-      if (!okAx.length) return { lines, table, mode: "sliders", needsApply: false };
-      const avg = k => okAx.reduce((t, a) => t + mult[a][k], 0) / okAx.length;
-      const set = (name, cur, k) => { if (cur == null) return; const nv = clamp(r5(cur * k), 0, 200); if (nv !== cur) lines.push(`set ${name} = ${nv}`); };
-      const dAvg = avg("D"), pAvg = avg("P"), iAvg = avg("I"), fAvg = avg("F");
-      if (changed(dAvg)) set("simplified_d_gain", sl.d, dAvg);
-      if (changed(pAvg)) set("simplified_pi_gain", sl.pi, pAvg);
-      if (changed(iAvg)) set("simplified_i_gain", sl.i, iAvg);
-      if (changed(fAvg)) set("simplified_feedforward_gain", sl.ff, fAvg);
-      if (okAx.length === 2) {
-        // a pitch-ratio slider may only push pitch UP if pitch itself was meant to go up
-        const pd = mult[1].D / mult[0].D; if (changed(pd) && (pd < 1 || mult[1].D > 1)) set("simplified_pitch_d_gain", sl.pitchD, pd);
-        const pp = mult[1].P / mult[0].P; if (changed(pp) && (pp < 1 || mult[1].P > 1)) set("simplified_pitch_pi_gain", sl.pitchPI, pp);
-      }
+      // Express as slider changes. Roll sets the main slider, the pitch slider carries the difference, and every
+      // product of sliders (master PI also drives I, pitch PI also drives pitch I and FF) stays inside +10%.
+      if (![0, 1].some(a => conf[a] !== "low" && conf[a] !== "none")) return { lines, table, mode: "sliders", needsApply: false };
+      const set = (name, cur, k) => { if (!cur || !changed(k)) return 1; const nv = step(cur, k); if (nv === cur) return 1; lines.push(`set ${name} = ${nv}`); return nv / cur; };
+      const MAX = 1.1001, r = mult[0], p = mult[1];
+      const split = (k, ratioCur) => { // [main slider, pitch slider]
+        if (Math.abs(p[k] / r[k] - 1) < 0.04) return [Math.min(r[k], p[k]) < 1 ? Math.max(r[k], p[k]) : Math.min(r[k], p[k]), 1];
+        return ratioCur ? [r[k], clamp(p[k] / r[k], 0.8, 1.1)] : [Math.min(r[k], p[k]), 1];
+      };
+      const [dK, dP] = split("D", sl.pitchD), [pK, pP] = split("P", sl.pitchPI);
+      const gD = set("simplified_d_gain", sl.d, dK); set("simplified_pitch_d_gain", sl.pitchD, Math.min(dP, MAX / gD));
+      const gP = set("simplified_pi_gain", sl.pi, pK), gPP = set("simplified_pitch_pi_gain", sl.pitchPI, Math.min(pP, MAX / gP));
+      const iK = (r.I + p.I) / 2, fK = (r.F + p.F) / 2;
+      if (changed(iK)) set("simplified_i_gain", sl.i, Math.min(iK, 1.1 / (gP * Math.max(1, gPP))));
+      if (changed(fK)) set("simplified_feedforward_gain", sl.ff, Math.min(fK, 1.1 / Math.max(1, gPP)));
       // yaw is only in RPY mode; if changes requested on yaw with RP mode, use raw
       if (cfg.simplified === 1) { const m = mult[2]; const p = cfg.pids[2]; if (changed(m.P)) lines.push(`set p_yaw = ${Math.round(p.P * m.P)}`); if (changed(m.I)) lines.push(`set i_yaw = ${Math.round(p.I * m.I)}`); }
       // Recompute the table to show the actual effect of the slider moves
@@ -379,7 +405,7 @@ const ADV = (() => {
         if (!axesAffected.includes(a)) continue;
         const pd = a === 1 ? rPD : 1, pp = a === 1 ? rPP : 1;
         row.next.P = Math.round(p.P * rPI * pp); row.next.I = Math.round(p.I * rPI * rI * pp); row.next.D = Math.round(p.D * rD * pd);
-        row.next.F = p.F != null ? Math.round(p.F * rF) : null;
+        row.next.F = p.F != null ? Math.round(p.F * rF * pp) : null;
         if (p.Dmin != null) row.next.Dmin = Math.round(p.Dmin * rD * pd); if (p.Dmax != null) row.next.Dmax = Math.round(p.Dmax * rD * pd);
       }
       return { lines, table, mode: "sliders", needsApply: lines.some(l => l.includes("simplified_")) };
